@@ -121,3 +121,13 @@ func TestVerifyRejectsUntrustedThumbprint(t *testing.T) {
 	_, _, err := v.VerifyPayload(signed, "", 0)
 	require.Error(t, err)
 }
+
+func TestCompactJWSRejected(t *testing.T) {
+	// OCPP 2.1 Part 4 §7 uses the Flattened JSON form; a compact JWS is not
+	// a signed OCPP payload.
+	const compact = "eyJhbGciOiJFUzI1NiJ9.e30.AAAA"
+	_, err := UnwrapPayload([]byte(compact))
+	require.Error(t, err)
+	_, _, err = NewVerifier().VerifyPayload([]byte(compact), "", 0)
+	require.ErrorContains(t, err, "signing: parse:")
+}
