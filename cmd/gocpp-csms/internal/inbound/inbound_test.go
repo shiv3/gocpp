@@ -59,17 +59,130 @@ func TestEveryActionHasASchemaValidDefault(t *testing.T) {
 	}
 }
 
-func TestUnknownActionIsNotSupported(t *testing.T) {
+func TestUnknownActionAnswers(t *testing.T) {
 	h := New(Options{Txns: txn.New()})
+	for _, v := range actions.Versions {
+		for _, c := range []struct {
+			action string
+			send   bool
+			want   ocppj.ErrorCode
+		}{
+			// defined by the version, but not sent by a charge point
+			{"Reset", false, ocppj.ErrorCodeNotSupported},
+			{"RemoteStartTransaction", false, ocppj.ErrorCodeNotSupported},
+			// not an action of the version at all
+			{"Bogus", false, ocppj.ErrorCodeNotImplemented},
+			{"bootnotification", false, ocppj.ErrorCodeNotImplemented},
+			{"Bogus", true, ocppj.ErrorCodeNotImplemented},
+		} {
+			if c.action == "RemoteStartTransaction" && v != ocppj.V16 {
+				continue // 2.x names it RequestStartTransaction
+			}
+			_, err := h.Handle(context.Background(), Call{Version: v, Action: c.action, Payload: json.RawMessage(`{}`), Send: c.send})
+			var ce *ocppj.CallError
+			if !errors.As(err, &ce) || ce.Code != c.want {
+				t.Errorf("%s %s (send=%v): err %v, want %s", v, c.action, c.send, err, c.want)
+			}
+		}
+	}
 	for _, c := range []Call{
-		{Version: ocppj.V16, Action: "RemoteStartTransaction", Payload: json.RawMessage(`{}`)},
-		{Version: ocppj.V201, Action: "StartTransaction", Payload: json.RawMessage(`{}`)},
-		{Version: ocppj.V21, Action: "Bogus", Payload: json.RawMessage(`{}`), Send: true},
+		{Version: ocppj.V201, Action: "StartTransaction"}, // a 1.6 name
+		{Version: ocppj.V201, Action: "RequestStartTransaction"},
+		{Version: ocppj.V21, Action: "NotifyPeriodicEventStream"}, // a SEND, sent as a CALL
+		{Version: ocppj.V16, Action: "NotifyPeriodicEventStream", Send: true},
 	} {
+		want := ocppj.ErrorCodeNotSupported
+		if !actions.Defined(c.Version, c.Action) {
+			want = ocppj.ErrorCodeNotImplemented
+		}
+		c.Payload = json.RawMessage(`{}`)
 		_, err := h.Handle(context.Background(), c)
 		var ce *ocppj.CallError
-		if !errors.As(err, &ce) || ce.Code != ocppj.ErrorCodeNotSupported {
-			t.Fatalf("%s %s: err %v, want NotSupported", c.Version, c.Action, err)
+		if !errors.As(err, &ce) || ce.Code != want {
+			t.Errorf("%s %s: err %v, want %s", c.Version, c.Action, err, want)
+		}
+	}
+	if actions.Defined(ocppj.V201, "StartTransaction") || !actions.Defined(ocppj.V201, "RequestStartTransaction") {
+		t.Fatal("registry: StartTransaction is not a 2.0.1 action, RequestStartTransaction is")
+	}
+}
+
+func TestDataTransferUnknownVendor(t *testing.T) {
+	reg, err := actions.Schemas()
+	if err != nil {
+		t.Fatal(err)
+	}
+	h := New(Options{Txns: txn.New()})
+	for _, v := range actions.Versions {
+		resp, err := h.Handle(context.Background(), Call{Version: v, Action: "DataTransfer", Payload: json.RawMessage(`{"vendorId":"x"}`)})
+		if err != nil || string(resp) != `{"status":"UnknownVendorId"}` {
+			t.Fatalf("%s: %s, %v", v, resp, err)
+		}
+		val, _ := reg.Lookup(string(v), "DataTransfer", "response")
+		if err := val.Validate(resp); err != nil {
+			t.Errorf("%s: %v", v, err)
+		}
+		// SignCertificate keeps its Accepted answer.
+		if resp, _ := h.Handle(context.Background(), Call{Version: v, Action: "SignCertificate", Payload: json.RawMessage(`{}`)}); string(resp) != `{"status":"Accepted"}` {
+			t.Errorf("%s SignCertificate: %s", v, resp)
+		}
+	}
+}
+
+func TestIDTokenStatuses(t *testing.T) {
+	reg, err := actions.Schemas()
+	if err != nil {
+		t.Fatal(err)
+	}
+	store := txn.New()
+	h := New(Options{Txns: store, IDTokenStatuses: map[string]string{"tag-inv": "Invalid", "tag-nocredit": "NoCredit", "tag-blk": "Blocked"}})
+	answer := func(v ocppj.Version, action, payload string) string {
+		t.Helper()
+		resp, err := h.Handle(context.Background(), Call{CPID: "CP1", Version: v, Action: action, Payload: json.RawMessage(payload)})
+		if err != nil {
+			t.Fatal(err)
+		}
+		val, _ := reg.Lookup(string(v), action, "response")
+		if err := val.Validate(resp); err != nil {
+			t.Errorf("%s %s: %s is not schema-valid: %v", v, action, resp, err)
+		}
+		return string(resp)
+	}
+	start := func(tag string) string {
+		return `{"connectorId":1,"idTag":"` + tag + `","meterStart":0,"timestamp":"2026-01-01T00:00:00Z"}`
+	}
+	event := func(tag string) string {
+		return `{"eventType":"Started","timestamp":"2026-01-01T00:00:00Z","triggerReason":"Authorized","seqNo":0,"transactionInfo":{"transactionId":"t-` + tag + `"},"idToken":{"idToken":"` + tag + `","type":"ISO14443"}}`
+	}
+	// 1.6: case-insensitive match, unlisted token Accepted, NoCredit (2.x only) becomes Invalid.
+	for _, c := range []struct{ tag, want string }{{"TAG-INV", "Invalid"}, {"tag-inv", "Invalid"}, {"Tag-Blk", "Blocked"}, {"TAG-NOCREDIT", "Invalid"}, {"OTHER", "Accepted"}} {
+		if got := answer(ocppj.V16, "Authorize", `{"idTag":"`+c.tag+`"}`); got != `{"idTagInfo":{"status":"`+c.want+`"}}` {
+			t.Errorf("1.6 Authorize %s: %s", c.tag, got)
+		}
+	}
+	if got := answer(ocppj.V16, "StartTransaction", start("Tag-Blk")); got != `{"idTagInfo":{"status":"Blocked"},"transactionId":1}` {
+		t.Errorf("1.6 StartTransaction: %s", got)
+	}
+	// The refused transaction is still stored, so the station's StopTransaction pairs up.
+	if tx, ok := store.Get("CP1", "1"); !ok || !tx.Active {
+		t.Errorf("refused transaction not stored: %+v %v", tx, ok)
+	}
+	if got := answer(ocppj.V16, "StartTransaction", start("OTHER")); got != `{"idTagInfo":{"status":"Accepted"},"transactionId":2}` {
+		t.Errorf("1.6 unlisted start: %s", got)
+	}
+	// 2.x: full enum.
+	for _, v := range []ocppj.Version{ocppj.V201, ocppj.V21} {
+		for _, c := range []struct{ tag, want string }{{"TAG-NOCREDIT", "NoCredit"}, {"tag-INV", "Invalid"}, {"OTHER", "Accepted"}} {
+			if got := answer(v, "Authorize", `{"idToken":{"idToken":"`+c.tag+`","type":"ISO14443"}}`); got != `{"idTokenInfo":{"status":"`+c.want+`"}}` {
+				t.Errorf("%s Authorize %s: %s", v, c.tag, got)
+			}
+			if got := answer(v, "TransactionEvent", event(c.tag)); got != `{"idTokenInfo":{"status":"`+c.want+`"}}` {
+				t.Errorf("%s TransactionEvent %s: %s", v, c.tag, got)
+			}
+		}
+		// No idToken: nothing is added.
+		if got := answer(v, "TransactionEvent", `{"eventType":"Updated","timestamp":"2026-01-01T00:00:00Z","triggerReason":"MeterValuePeriodic","seqNo":1,"transactionInfo":{"transactionId":"t-OTHER"}}`); got != `{}` {
+			t.Errorf("%s event without token: %s", v, got)
 		}
 	}
 }

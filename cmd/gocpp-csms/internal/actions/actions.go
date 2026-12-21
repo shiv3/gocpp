@@ -7,6 +7,7 @@
 package actions
 
 import (
+	"encoding/json"
 	"reflect"
 	"slices"
 	"strings"
@@ -91,6 +92,37 @@ func SentByCSMS(v ocppj.Version) Set { return load().byCSMS[v] }
 
 // SentByCP returns the actions a charge point of v may send to the CSMS.
 func SentByCP(v ocppj.Version) Set { return load().byCP[v] }
+
+// Defined reports whether action exists in version v at all, in either
+// direction, as a CALL or a SEND.
+func Defined(v ocppj.Version, action string) bool {
+	for _, s := range []Set{SentByCP(v), SentByCSMS(v)} {
+		if s.Has(action) || s.HasSend(action) {
+			return true
+		}
+	}
+	return false
+}
+
+// AuthStatusValid reports whether status is a value of the authorization
+// status enum in the Authorize answer of version v (idTagInfo in 1.6,
+// idTokenInfo in 2.x). It asks the schema, so it follows the generated code.
+func AuthStatusValid(v ocppj.Version, status string) bool {
+	reg, err := Schemas()
+	if err != nil {
+		return false
+	}
+	val, ok := reg.Lookup(string(v), "Authorize", "response")
+	if !ok {
+		return false
+	}
+	key := "idTokenInfo"
+	if v == ocppj.V16 {
+		key = "idTagInfo"
+	}
+	body, err := json.Marshal(map[string]any{key: map[string]string{"status": status}})
+	return err == nil && val.Validate(body) == nil
+}
 
 // Schemas returns the schema registry of all versions (built once).
 var Schemas = sync.OnceValues(func() (*schema.Registry, error) {

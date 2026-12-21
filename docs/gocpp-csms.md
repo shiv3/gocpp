@@ -211,6 +211,7 @@ on the command line wins. An environment value that does not parse is a usage er
 | `--command-timeout` | `30s` | timeout of a CSMS-initiated command |
 | `--boot-interval` | `300` | `interval` of BootNotification answers |
 | `--schema` | `strict` | validation of charge point messages: `strict`, `tolerant`, `lenient`, `off` |
+| `--id-token-statuses` | empty | `token=status` list answered instead of `Accepted`, see "Answers to the charge point" |
 | `--record` | `false` | NDJSON frame lines on stdout (format of the legacy mode) |
 | `--announce` | `false` | `E2E_CSMS_PORTS {"ocpp":N,"http":N}` as the first stdout line |
 
@@ -241,12 +242,16 @@ Basic Auth and the certificate check can be combined; both must pass.
 ### Answers to the charge point
 
 Every action a charge point may send in its version is answered with a schema-valid
-answer that accepts it; nothing is answered NotSupported:
+answer that accepts it, except where noted (DataTransfer, `--id-token-statuses`):
 
 - BootNotification `Accepted` with `--boot-interval` and `currentTime`; Heartbeat
   `currentTime`.
-- Authorize: `Accepted` (`idTagInfo` in 1.6, `idTokenInfo` in 2.x).
-- DataTransfer, SignCertificate, GetCertificateStatus, NotifyEVChargingNeeds,
+- Authorize: `Accepted` (`idTagInfo` in 1.6, `idTokenInfo` in 2.x), see
+  `--id-token-statuses` below.
+- DataTransfer: `{"status":"UnknownVendorId"}` in all three versions. This CSMS
+  implements no vendor, and the specification asks for that status when the recipient
+  has no implementation for the vendorId (1.6 4.3; 2.0.1 and 2.1 P02, DataTransferStatusEnumType).
+- SignCertificate, GetCertificateStatus, NotifyEVChargingNeeds,
   NotifyEVChargingSchedule, RequestBatterySwap, PullDynamicScheduleUpdate:
   `{"status":"Accepted"}`. Get15118EVCertificate: `Failed` (an EXI installation
   response cannot be produced). VatNumberValidation (2.1): `Accepted`, echoing `vatNumber`.
@@ -256,6 +261,44 @@ answer that accepts it; nothing is answered NotSupported:
   status, SecurityEventNotification, the 2.x Notify* family, ReportChargingProfiles,
   ClearedChargingLimit, ReservationStatusUpdate, ...): `{}`. The 2.1 SEND
   NotifyPeriodicEventStream is accepted (and recorded).
+
+An action a charge point may not send gets a CALLERROR (a 2.1 SEND gets none):
+`NotImplemented` when the OCPP version of the connection does not define the name at
+all (a typo, or `StartTransaction` on a 2.x connection), `NotSupported` when it does
+but charge points do not send it (`Reset` from a station). OCPP-J 1.6 4.2.3 and 2.0.1
+Part 4 4.2.3 define the two codes.
+
+#### `--id-token-statuses`
+
+A comma-separated list `token=status` (environment `GOCPP_CSMS_ID_TOKEN_STATUSES`), for
+example `TAG-INV=Invalid,TAG-EXP=Expired,TAG-BLK=Blocked`. Default empty: every token is
+`Accepted`, as before. A listed token gets that status in
+
+- Authorize: `idTagInfo.status` (1.6) or `idTokenInfo.status` (2.x),
+- 1.6 StartTransaction: `idTagInfo.status`,
+- 2.x TransactionEvent: `idTokenInfo.status`, only when the event carries an `idToken`.
+
+Nothing else changes: an unlisted token gets exactly the answer it got without the
+flag, and no field is added. StopTransaction keeps its `Accepted`.
+
+Tokens match case-insensitively (OCPP id tokens are case-insensitive: 1.6 7.28, 2.0.1
+2.28 IdTokenType); a token is everything before the last `=`, so it cannot contain a
+comma. The status must be an authorization status of at least one version (`Accepted`, `Blocked`,
+`ConcurrentTx`, `Expired`, `Invalid`, plus the 2.x values `NoCredit`,
+`NotAllowedTypeEVSE`, `NotAtThisLocation`, `NotAtThisTime`, `Unknown`), spelled exactly.
+Start-up fails (exit 2) on an entry without `=`, an empty entry or token, an unknown
+status, or a token listed twice (ignoring case). The error names the entry number and
+never logs tokens; the server does not log id tokens at info level.
+
+1.6 knows only five of those statuses. On a 1.6 connection a status outside them (for
+example `NoCredit`) is answered `Invalid`, the plain refusal, so the answer is always
+schema-valid; 2.x connections get the status as listed.
+
+A refused 1.6 StartTransaction is still answered with a `transactionId` (1.6 4.8: the
+conf MUST contain the id and the status) and the transaction stays in the store as
+usual. It is the station that stops it (1.6 3.5.4, `StopTransactionOnInvalidId`), and
+its StopTransaction then pairs with the stored transaction. A 2.x TransactionEvent with
+a refused token is likewise recorded as the event it is.
 
 Transactions are tracked per charge point and connector:
 

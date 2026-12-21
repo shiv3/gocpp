@@ -20,6 +20,7 @@ import (
 	"log/slog"
 	"math"
 	"strconv"
+	"strings"
 	"sync"
 	"time"
 
@@ -63,6 +64,10 @@ type Options struct {
 	Txns *txn.Store
 	// Recorder, if set, gets one line per CALL before it is answered.
 	Recorder *recorder.Recorder
+	// IDTokenStatuses maps an id token, lower-cased, to the authorization
+	// status answered for it in Authorize, StartTransaction (1.6) and
+	// TransactionEvent (2.x). Tokens not listed are Accepted.
+	IDTokenStatuses map[string]string
 	// BootInterval is the interval of BootNotification answers (seconds).
 	BootInterval int
 	Logger       *slog.Logger
@@ -141,10 +146,10 @@ func (h *Handler) Handle(ctx context.Context, call Call) (json.RawMessage, error
 	known := actions.SentByCP(call.Version)
 	if call.Send {
 		if !known.HasSend(call.Action) {
-			return nil, ocppj.NewCallError(ocppj.ErrorCodeNotSupported, fmt.Sprintf("%s is not a %s SEND of a charge point", call.Action, call.Version), nil)
+			return nil, unknownAction(call, "SEND")
 		}
 	} else if !known.Has(call.Action) {
-		return nil, ocppj.NewCallError(ocppj.ErrorCodeNotSupported, fmt.Sprintf("%s is not a %s action sent by a charge point", call.Action, call.Version), nil)
+		return nil, unknownAction(call, "action")
 	}
 	if rec := h.opts.Recorder; rec != nil {
 		if err := rec.Record(call.CPID, call.Action, call.Payload); err != nil {
@@ -178,6 +183,16 @@ func (h *Handler) Handle(ctx context.Context, call Call) (json.RawMessage, error
 	return resp, err
 }
 
+// unknownAction is the error for an action a charge point may not send:
+// NotImplemented when the OCPP version does not define the name at all,
+// NotSupported when it does (for example Reset sent by a station).
+func unknownAction(call Call, kind string) error {
+	if !actions.Defined(call.Version, call.Action) {
+		return ocppj.NewCallError(ocppj.ErrorCodeNotImplemented, fmt.Sprintf("%s is not an OCPP %s action", call.Action, call.Version), nil)
+	}
+	return ocppj.NewCallError(ocppj.ErrorCodeNotSupported, fmt.Sprintf("%s is not a %s %s of a charge point", call.Action, call.Version, kind), nil)
+}
+
 // Default is the built-in accept-all answer, including the transaction store
 // updates.
 func (h *Handler) Default(ctx context.Context, call Call) (json.RawMessage, error) {
@@ -189,7 +204,10 @@ func (h *Handler) Default(ctx context.Context, call Call) (json.RawMessage, erro
 		return marshal(map[string]any{"currentTime": h.now(), "interval": h.opts.BootInterval, "status": "Accepted"})
 	case "Heartbeat":
 		return marshal(map[string]any{"currentTime": h.now()})
-	case "DataTransfer", "SignCertificate", "GetCertificateStatus", "NotifyEVChargingNeeds",
+	case "DataTransfer":
+		// No vendor is implemented here (OCPP 1.6 4.3, 2.0.1 and 2.1 P02).
+		return json.RawMessage(`{"status":"UnknownVendorId"}`), nil
+	case "SignCertificate", "GetCertificateStatus", "NotifyEVChargingNeeds",
 		"NotifyEVChargingSchedule", "RequestBatterySwap", "PullDynamicScheduleUpdate":
 		return json.RawMessage(`{"status":"Accepted"}`), nil
 	case "Get15118EVCertificate":
@@ -198,10 +216,7 @@ func (h *Handler) Default(ctx context.Context, call Call) (json.RawMessage, erro
 		// empty response.
 		return json.RawMessage(`{"status":"Failed","exiResponse":""}`), nil
 	case "Authorize":
-		if call.Version == ocppj.V16 {
-			return json.RawMessage(`{"idTagInfo":{"status":"Accepted"}}`), nil
-		}
-		return json.RawMessage(`{"idTokenInfo":{"status":"Accepted"}}`), nil
+		return h.authorize(call)
 	case "StartTransaction":
 		return h.startTransaction16(call)
 	case "StopTransaction":
@@ -252,7 +267,10 @@ func (h *Handler) startTransaction16(call Call) (json.RawMessage, error) {
 	}
 	t := h.opts.Txns.Start16(call.CPID, req.ConnectorID, req.IDTag, req.MeterStart, req.Timestamp)
 	id, _ := strconv.ParseInt(t.ID, 10, 64)
-	return marshal(map[string]any{"idTagInfo": map[string]string{"status": "Accepted"}, "transactionId": id})
+	// A refused idTag still gets a transactionId and the transaction stays in
+	// the store: the station stops it itself with a StopTransaction that
+	// refers to this id (1.6 4.8, 3.5.4).
+	return marshal(map[string]any{"idTagInfo": map[string]string{"status": h.idStatus(call, req.IDTag)}, "transactionId": id})
 }
 
 type stopTransaction16 struct {
@@ -351,9 +369,43 @@ func (h *Handler) transactionEvent(call Call) (json.RawMessage, error) {
 	}
 	h.opts.Txns.Apply(call.CPID, ev)
 	if req.IDToken != nil {
-		return json.RawMessage(`{"idTokenInfo":{"status":"Accepted"}}`), nil
+		return marshal(map[string]any{"idTokenInfo": map[string]string{"status": h.idStatus(call, req.IDToken.IDToken)}})
 	}
 	return json.RawMessage(`{}`), nil
+}
+
+// authorize answers Authorize with the status configured for the token.
+func (h *Handler) authorize(call Call) (json.RawMessage, error) {
+	if call.Version == ocppj.V16 {
+		var req struct {
+			IDTag string `json:"idTag"`
+		}
+		_ = json.Unmarshal(call.Payload, &req)
+		return marshal(map[string]any{"idTagInfo": map[string]string{"status": h.idStatus(call, req.IDTag)}})
+	}
+	var req struct {
+		IDToken struct {
+			IDToken string `json:"idToken"`
+		} `json:"idToken"`
+	}
+	_ = json.Unmarshal(call.Payload, &req)
+	return marshal(map[string]any{"idTokenInfo": map[string]string{"status": h.idStatus(call, req.IDToken.IDToken)}})
+}
+
+// idStatus is the authorization status to answer for token: the configured
+// one (matched case-insensitively, OCPP id tokens being case-insensitive), or
+// Accepted. A status the connection's version does not define (1.6 has only
+// Accepted, Blocked, Expired, Invalid and ConcurrentTx) is answered Invalid,
+// the plain refusal, so the answer always validates against the schema.
+func (h *Handler) idStatus(call Call, token string) string {
+	status, ok := h.opts.IDTokenStatuses[strings.ToLower(token)]
+	if !ok {
+		return "Accepted"
+	}
+	if !actions.AuthStatusValid(call.Version, status) {
+		return "Invalid"
+	}
+	return status
 }
 
 func (h *Handler) vatNumberValidation(call Call) (json.RawMessage, error) {

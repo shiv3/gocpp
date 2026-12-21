@@ -11,6 +11,7 @@ import (
 	"crypto/x509/pkix"
 	"encoding/json"
 	"encoding/pem"
+	"errors"
 	"flag"
 	"fmt"
 	"io"
@@ -458,6 +459,9 @@ func TestInboundAcceptAll(t *testing.T) {
 		{c16, "FirmwareStatusNotification", `{"status":"Installed"}`, `{}`},
 		{c16, "DiagnosticsStatusNotification", `{"status":"Uploaded"}`, `{}`},
 		{c16, "SecurityEventNotification", `{"type":"StartupOfTheDevice","timestamp":"2026-01-01T00:00:00Z"}`, `{}`},
+		{c16, "DataTransfer", `{"vendorId":"v"}`, `{"status":"UnknownVendorId"}`},
+		{c201, "DataTransfer", `{"vendorId":"v"}`, `{"status":"UnknownVendorId"}`},
+		{c21, "DataTransfer", `{"vendorId":"v"}`, `{"status":"UnknownVendorId"}`},
 		{c16, "SignCertificate", `{"csr":"-----BEGIN CERTIFICATE REQUEST-----"}`, `{"status":"Accepted"}`},
 		{c16, "LogStatusNotification", `{"status":"Uploaded"}`, `{}`},
 		{c16, "SignedFirmwareStatusNotification", `{"status":"Installed"}`, `{}`},
@@ -629,4 +633,41 @@ func waitFor(t *testing.T, what string, cond func() bool) {
 		time.Sleep(10 * time.Millisecond)
 	}
 	t.Fatalf("timed out waiting for %s", what)
+}
+
+// TestInboundUnknownActionAndIDTokenStatuses checks the error codes of
+// actions a charge point may not send and the configured id token answers
+// over the wire.
+func TestInboundUnknownActionAndIDTokenStatuses(t *testing.T) {
+	s := start(t, func(c *config.Config) {
+		c.IDTokenStatuses = map[string]string{"tag-exp": "Expired", "tag-nocredit": "NoCredit"}
+	})
+	c16 := s.mustDial("CP16", "ocpp1.6", nil)
+	c201 := s.mustDial("CP201", "ocpp2.0.1", nil)
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	for _, tc := range []struct {
+		c       *cp.Client
+		action  string
+		payload string
+		code    string
+	}{{c16, "Reset", `{"type":"Soft"}`, "NotSupported"}, {c16, "Bogus", `{}`, "NotImplemented"}, {c201, "StartTransaction", `{}`, "NotImplemented"}} {
+		_, err := cp.CallRaw(ctx, tc.c, tc.action, []byte(tc.payload))
+		var ce *ocppj.CallError
+		if !errors.As(err, &ce) || string(ce.Code) != tc.code {
+			t.Errorf("%s: %v, want %s", tc.action, err, tc.code)
+		}
+	}
+	if got := callRaw(t, c16, "Authorize", `{"idTag":"TAG-EXP"}`); got != `{"idTagInfo":{"status":"Expired"}}` {
+		t.Errorf("1.6 listed: %s", got)
+	}
+	if got := callRaw(t, c16, "Authorize", `{"idTag":"tag-nocredit"}`); got != `{"idTagInfo":{"status":"Invalid"}}` {
+		t.Errorf("1.6 status outside its enum: %s", got)
+	}
+	if got := callRaw(t, c201, "Authorize", `{"idToken":{"idToken":"Tag-NoCredit","type":"ISO14443"}}`); got != `{"idTokenInfo":{"status":"NoCredit"}}` {
+		t.Errorf("2.0.1 listed: %s", got)
+	}
+	if got := callRaw(t, c201, "Authorize", `{"idToken":{"idToken":"OTHER","type":"ISO14443"}}`); got != `{"idTokenInfo":{"status":"Accepted"}}` {
+		t.Errorf("2.0.1 unlisted: %s", got)
+	}
 }
