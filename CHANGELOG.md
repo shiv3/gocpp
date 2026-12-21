@@ -110,6 +110,7 @@ All notable changes to this project are documented here. The format is based on
 
 ### Fixed
 
+- Dependency bumps for published advisories: go-jose/v4 4.1.4 → 4.1.9 (GO-2026-6810, GO-2026-6812, GO-2026-6813) and golang.org/x/net → 0.64.0 (GO-2026-7052), in every module of the repository that carried an affected version.
 - Typed request/response decoding accepts integral numbers written with a fraction or exponent (`20000.0`, `2e4`) for integer fields, as JSON Schema's `integer` allows. EVerest's libocpp sends such values, and gocpp used to answer them with a TypeConstraintViolation.
 - `csms.Server.ListenAndServe` now reads request headers for at most 10 seconds per connection (it used `http.ListenAndServe`, which has no timeout), so a peer that never finishes its HTTP request no longer holds a socket and goroutine forever.
 
