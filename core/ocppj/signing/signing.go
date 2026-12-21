@@ -144,7 +144,7 @@ func NewVerifier(certs ...*x509.Certificate) *Verifier {
 // protected header. When expectedAction != "" or expectedMsgType != 0, the
 // corresponding header fields must match. Only ES256/RS256/RS384 are accepted.
 func (v *Verifier) VerifyPayload(signed []byte, expectedAction string, expectedMsgType ocppj.MessageType) ([]byte, Header, error) {
-	jws, err := jose.ParseSigned(string(signed), allowedAlgs)
+	jws, err := jose.ParseSignedJSON(string(signed), allowedAlgs)
 	if err != nil {
 		return nil, Header{}, fmt.Errorf("signing: parse: %w", err)
 	}
@@ -188,7 +188,7 @@ func (v *Verifier) VerifyPayload(signed []byte, expectedAction string, expectedM
 // signature (Part 4 §7.2: extracting the encapsulated message is mandatory;
 // verification is optional).
 func UnwrapPayload(signed []byte) ([]byte, error) {
-	jws, err := jose.ParseSigned(string(signed), allowedAlgs)
+	jws, err := jose.ParseSignedJSON(string(signed), allowedAlgs)
 	if err != nil {
 		return nil, fmt.Errorf("signing: parse: %w", err)
 	}
