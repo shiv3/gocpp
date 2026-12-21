@@ -11,9 +11,12 @@ import (
 	"flag"
 	"fmt"
 	"log/slog"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/shiv3/gocpp/cmd/gocpp-csms/internal/actions"
 )
 
 // EnvPrefix is prepended to every flag's environment variable name.
@@ -156,6 +159,10 @@ type Config struct {
 	// Schema is the schema validation mode: strict, tolerant, lenient or off.
 	Schema string
 
+	// IDTokenStatuses maps an id token (lower-cased) to the authorization
+	// status answered for it; empty = every token Accepted.
+	IDTokenStatuses map[string]string
+
 	// Record writes the NDJSON frame log on stdout.
 	Record bool
 	// Announce writes the E2E_CSMS_PORTS sentinel as the first stdout line.
@@ -192,6 +199,7 @@ func Bind(b *Binder) *Config {
 	b.Duration(&c.CommandTimeout, "command-timeout", 30*time.Second, "timeout of a CSMS-initiated command")
 	b.Int(&c.BootInterval, "boot-interval", 300, "heartbeat interval (seconds) sent in BootNotification answers")
 	b.String(&c.Schema, "schema", "strict", "schema validation of charge point messages: strict, tolerant, lenient or off")
+	b.Var(idTokenStatusesValue{&c.IDTokenStatuses}, "id-token-statuses", "", "comma-separated token=status pairs answered instead of Accepted in Authorize, StartTransaction and TransactionEvent, for example TAG-INV=Invalid,TAG-EXP=Expired (tokens match case-insensitively)")
 	b.Bool(&c.Record, "record", false, "write one NDJSON line per received charge point CALL on stdout")
 	b.Bool(&c.Announce, "announce", false, `write "E2E_CSMS_PORTS {\"ocpp\":N,\"http\":N}" as the first stdout line`)
 	return c
@@ -294,6 +302,61 @@ func (v versionsValue) Set(s string) error {
 		if !seen[part] {
 			seen[part] = true
 			out = append(out, part)
+		}
+	}
+	*v.p = out
+	return nil
+}
+
+// idTokenStatusesValue is the --id-token-statuses flag: "token=status,...".
+type idTokenStatusesValue struct{ p *map[string]string }
+
+func (v idTokenStatusesValue) String() string {
+	if v.p == nil {
+		return ""
+	}
+	parts := make([]string, 0, len(*v.p))
+	for tok, st := range *v.p {
+		parts = append(parts, tok+"="+st)
+	}
+	slices.Sort(parts)
+	return strings.Join(parts, ",")
+}
+
+// Set parses the list. A token is everything before the last "=" (so it may
+// contain "=" but not ","), matched case-insensitively; the status must be an
+// authorization status of at least one OCPP version. Empty entries, empty
+// tokens, unknown statuses and tokens listed twice are errors. Messages name
+// the entry position (the flag package and the Binder still quote the whole
+// value in their own prefix).
+func (v idTokenStatusesValue) Set(s string) error {
+	out := map[string]string{}
+	if strings.TrimSpace(s) != "" {
+		for i, part := range strings.Split(s, ",") {
+			part = strings.TrimSpace(part)
+			if part == "" {
+				return fmt.Errorf("entry %d is empty; expected token=status", i+1)
+			}
+			eq := strings.LastIndex(part, "=")
+			if eq < 0 {
+				return fmt.Errorf("entry %d has no \"=\"; expected token=status", i+1)
+			}
+			tok, status := strings.TrimSpace(part[:eq]), strings.TrimSpace(part[eq+1:])
+			if tok == "" {
+				return fmt.Errorf("entry %d has an empty token", i+1)
+			}
+			known := false
+			for _, ver := range actions.Versions {
+				known = known || actions.AuthStatusValid(ver, status)
+			}
+			if !known {
+				return fmt.Errorf("entry %d: %q is not an authorization status of OCPP 1.6, 2.0.1 or 2.1 (for example Accepted, Blocked, Expired, Invalid, ConcurrentTx, NoCredit, NotAllowedTypeEVSE, NotAtThisLocation, NotAtThisTime, Unknown)", i+1, status)
+			}
+			key := strings.ToLower(tok)
+			if _, dup := out[key]; dup {
+				return fmt.Errorf("entry %d lists a token already listed (tokens match case-insensitively)", i+1)
+			}
+			out[key] = status
 		}
 	}
 	*v.p = out

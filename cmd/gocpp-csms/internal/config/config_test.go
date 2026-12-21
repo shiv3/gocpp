@@ -65,3 +65,35 @@ func TestInvalid(t *testing.T) {
 		}
 	}
 }
+
+func TestIDTokenStatuses(t *testing.T) {
+	c, err := parse(t, nil)
+	if err != nil || len(c.IDTokenStatuses) != 0 {
+		t.Fatalf("default: %v %v", c.IDTokenStatuses, err)
+	}
+	c, err = parse(t, nil, "--id-token-statuses", "TAG-INV=Invalid, tag-exp=Expired,A=B=Blocked,X=NoCredit")
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := map[string]string{"tag-inv": "Invalid", "tag-exp": "Expired", "a=b": "Blocked", "x": "NoCredit"}
+	if len(c.IDTokenStatuses) != len(want) {
+		t.Fatalf("got %v", c.IDTokenStatuses)
+	}
+	for k, v := range want {
+		if c.IDTokenStatuses[k] != v {
+			t.Errorf("%s = %q, want %q (%v)", k, c.IDTokenStatuses[k], v, c.IDTokenStatuses)
+		}
+	}
+	c, err = parse(t, map[string]string{"GOCPP_CSMS_ID_TOKEN_STATUSES": "T=Blocked"})
+	if err != nil || c.IDTokenStatuses["t"] != "Blocked" {
+		t.Fatalf("env: %v %v", c, err)
+	}
+	for _, bad := range []string{"T", "=Invalid", "T=", "T=Bogus", "T=accepted", "T=Invalid,", ",T=Invalid", "T=Invalid,t=Blocked", "T=Invalid,,U=Blocked"} {
+		if _, err := parse(t, nil, "--id-token-statuses", bad); err == nil {
+			t.Errorf("%q: no error", bad)
+		}
+	}
+	if _, err := parse(t, map[string]string{"GOCPP_CSMS_ID_TOKEN_STATUSES": "T=Bogus"}); err == nil {
+		t.Error("bad env value accepted")
+	}
+}
