@@ -41,7 +41,7 @@ Each one works on its own.
 | Option | Preset value | Needed for |
 |---|---|---|
 | `WithOCPPGoValidation()` | ocpp-go's validation policy (strict, plus what ocpp-go accepts) | rows 1-5, 3b |
-| `WithErrorCodeMapper(dispatcher.OCPPGoErrorCodeMapper())` | on | rows 6-11b |
+| `WithErrorCodeMapper(dispatcher.OCPPGoErrorCodeMapper())` | on | rows 6-11c |
 | `WithMessageIDPolicy(dispatcher.MessageIDDrop)` | drop | row 12 |
 | `WithTimeEncoding(schema.TimeEncoding{UTC: true, Precision: schema.TimePrecisionSeconds})` | UTC, whole seconds | row 13 |
 | `WithWebSocketPingInterval(0)` | no server pings | row 14 |
@@ -72,6 +72,7 @@ row by row except where stated.
 | 10 | Unknown MessageTypeId on a 1.6 connection | no reply (1.6 has no such code); 2.x: `MessageTypeNotSupported` | `MessageTypeNotSupported` | `MessageTypeNotSupported` | 1.6 error table lacks the code, 2.x Part 4 §4.2.3 has it |
 | 11 | Array with fewer than 3 elements | FormationViolation (id echoed when readable) | no reply | no reply (no id to answer with) | the id is readable, so the spec asks for an answer |
 | 11b | CALL with 3 or 5+ elements, or a non-string action | FormationViolation (id echoed) | FormationViolation (id echoed) | FormationViolation (id echoed) | OCPP-J 1.6 §4.2.3 |
+| 11c | Data frame that is not valid JSON (for example a truncated CALL) | CALL with a readable id in the prefix: FormationViolation (FormatViolation on 2.x), id echoed. Otherwise 2.x: `RpcFrameworkError` with message id `-1`; 1.6: no reply. A frame that starts as a CALLRESULT, CALLERROR or SEND is never answered. The text never quotes the frame | no reply | no reply (logged) | 2.0.1 Part 4 §4.2.3: invalid JSON is a reason for a CALLERROR, an unreadable id is answered with `-1`, and the CALLERROR must not contain invalid JSON |
 | 12 | Message id empty or longer than 36 characters | strict: over-long id answered with FormationViolation (id echoed), empty id dropped; lenient/tolerant: accepted and logged | dropped silently | dropped silently | OCPP-J: `messageId` is at most 36 characters |
 | 13 | Outbound date-time | as `encoding/json` writes `time.Time`: RFC 3339, original offset, fractional seconds when present | UTC (`Z`), whole seconds | UTC, whole seconds (`time.RFC3339`) | RFC 3339 |
 | 14 | Idle connection | server pings every 54 s (the charger's pong keeps the link alive); closes after 60 s with no frame, ping or pong, with a close frame (1000) | no server pings; closes after 60 s without any inbound frame, dropping the TCP connection without a close frame (charger sees 1006); `WithGracefulIdleClose()` sends 1000 | no server pings; read deadline 60 s, reset by any frame or ping; the connection is dropped (1006) | RFC 6455 §5.5 allows either side to ping |
@@ -113,7 +114,7 @@ Replies that stay different on purpose, with or without the preset:
 | `WithAnswerInvalidResponses(bool)` | Server and client. A CALLRESULT that fails validation is answered with a CALLERROR carrying the request's id (OCPP 1.6 / 2.0.1), as ocpp-go does. In the preset. |
 | `WithKeepAcceptingAfterShutdown()` / `WithRefuseUpgradesAfterShutdown()` | Server. `Shutdown` closes only the connections that exist (preset) or refuses all upgrades with 503 (default). |
 | `WithLenientSchema()` | Existing. Now also reads a `null` payload as `{}` and coerces structured `data` strings. |
-| `WithErrorCodeMapper(func(dispatcher.ErrorContext) (wireCode string, reply bool))` | Changes the code, or silences the reply, of errors gocpp generates itself (unknown action, schema rejection, undecodable payload, malformed frame, unsupported message type, bad message id). Never touches an error a handler returns. The returned code is sent exactly as given. `dispatcher.OCPPGoErrorCodeMapper()` implements rows 6-11b. |
+| `WithErrorCodeMapper(func(dispatcher.ErrorContext) (wireCode string, reply bool))` | Changes the code, or silences the reply, of errors gocpp generates itself (unknown action, schema rejection, undecodable payload, malformed frame, unsupported message type, bad message id). Never touches an error a handler returns. The returned code is sent exactly as given. `dispatcher.OCPPGoErrorCodeMapper()` implements rows 6-11c. |
 | `WithMessageIDPolicy(p)` | `MessageIDAuto` (default: reject when strict, accept and log otherwise), `MessageIDAccept`, `MessageIDReject`, `MessageIDDrop`. |
 | `WithTimeEncoding(schema.TimeEncoding{UTC, Precision})` | Rewrites every `"format": "date-time"` field of every outbound CALL, CALLRESULT and SEND. `Precision` is `TimePrecisionAuto` (default), `Seconds`, `Millis`, `Micros` or `Nanos`; fixed width, fractions truncated, never rounded. Works through the schema registry (`WithSchemaRegistry`), on 1.6, 2.0.1 and 2.1, with no global state. |
 | `WithDuplicatePolicy(DuplicatePolicyRejectNewAfterUpgrade)` | First connection wins, the newcomer is closed with 1008 after the upgrade (ocpp-go v0.19.0). In the server preset. |

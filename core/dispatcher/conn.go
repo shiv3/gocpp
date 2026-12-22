@@ -716,7 +716,10 @@ func (c *Conn) handleMessage(msg []byte) bool {
 		c.cfg.Logger.WarnContext(c.ctx, "ocpp parse error",
 			"cp_id", c.id, "err", err)
 		// A CALL with a readable message id but a bad shape is answered so the
-		// peer does not wait out its own timeout and retry.
+		// peer does not wait out its own timeout and retry. A frame that is not
+		// valid JSON is answered from a salvaged prefix (OCPP 2.0.1 Part 4 §4.2.3:
+		// invalid JSON is a reason for a CALLERROR, which never quotes the frame;
+		// an unreadable message id is answered with "-1" on 2.x).
 		var perr *ocppj.ProtocolError
 		if errors.As(err, &perr) && perr.MessageType == int(ocppj.Call) && perr.MsgID != "" {
 			// WireCode spells it per version (FormationViolation / FormatViolation).
@@ -724,6 +727,10 @@ func (c *Conn) handleMessage(msg []byte) bool {
 			if wire, reply := c.pipe.MapBuiltinError(ErrorSourceMalformedFrame, "", perr, def, true); reply {
 				c.trySendCallErrorWire(perr.MsgID, wire, def.Description)
 			}
+		} else if perr != nil && perr.Stage == "parse" {
+			// Not valid JSON: salvage a CALL id from the prefix, else answer
+			// RpcFrameworkError "-1" on 2.x (see answerCorruptFrame).
+			c.answerCorruptFrame(msg, perr)
 		}
 		return true
 	}

@@ -55,6 +55,13 @@ const (
 	// ErrorSourceRateLimit: an inbound CALL refused by Config.InboundRate. Err is
 	// ErrInboundRateLimited.
 	ErrorSourceRateLimit
+	// ErrorSourceCorruptFrame: a data frame that is not valid JSON, from which no
+	// CALL message id could be read. By default only 2.x peers get a reply,
+	// RpcFrameworkError with message id "-1" (OCPP 2.0.1 Part 4 §4.2.3); OCPP-J
+	// 1.6 has no such code. Err is a *ocppj.ProtocolError whose Message is not
+	// echoed to the peer. A readable CALL id is answered as ErrorSourceMalformedFrame
+	// instead, and a frame that starts as a CALLRESULT or CALLERROR is never answered.
+	ErrorSourceCorruptFrame
 )
 
 // ErrorContext describes one built-in CALLERROR decision for an ErrorCodeMapper.

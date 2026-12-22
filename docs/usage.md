@@ -234,6 +234,14 @@ v16client.NewCSMS(conn).GetConfigurationAsync(ctx, req, func(resp v16msg.GetConf
   `gocpp_inbound_rate_limited_total{version,outcome}`. Unlike a delaying limiter this never blocks
   the reader, so pings and responses keep flowing. A charger sends well under 1 message/s in
   steady state; `WithInboundRateLimit(20, 40)` is a generous protective ceiling.
+- Frames that are not valid JSON are answered, not just logged (OCPP 2.0.1 Part 4 §4.2.3). A CALL
+  whose message id can be read from the start of the frame gets FormationViolation (FormatViolation
+  on 2.x) with that id (an empty or over-long id is not echoed). Otherwise, on 2.0.1 and 2.1 only,
+  the answer is `RpcFrameworkError` with message id `-1`; OCPP 1.6 has no such code and stays
+  silent. A frame that starts as a CALLRESULT, CALLERROR or SEND is never answered. The description
+  is fixed text and does not quote the frame. `ErrorCodeMapper` sees the `-1` answer as
+  `ErrorSourceCorruptFrame` and the salvaged-id answer as `ErrorSourceMalformedFrame`;
+  `dispatcher.OCPPGoErrorCodeMapper()` and `WithOCPPGoCompat()` answer neither, as ocpp-go does.
 - `WithValidateErrorCodes()` (CSMS and CP, opt-in) keeps the CALLERROR codes on the wire inside
   the set the negotiated version defines (`ocppj.ValidErrorCode`): an undefined code a handler
   returns is sent as `GenericError`; an undefined code received is logged and delivered unchanged.
