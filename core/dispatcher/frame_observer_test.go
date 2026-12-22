@@ -81,15 +81,32 @@ func TestFrameObserver_UnparsableAndCallError(t *testing.T) {
 	c.Start(context.Background())
 	defer func() { _ = c.Close(nil) }()
 
+	// Not JSON: answered RpcFrameworkError "-1" on 2.0.1 (corrupt_frame.go).
 	f.Inject([]byte(`not json`))
 	f.Inject([]byte(`[2,"bad","Heartbeat"]`)) // bad shape, readable id: answered
 	<-f.Sent()
-	evs := rec.waitN(t, 3)
-	require.Equal(t, []byte(`not json`), evs[0].Raw)
-	require.Equal(t, ocppj.MessageType(0), evs[0].Type)
-	require.Equal(t, "bad", evs[1].MsgID)
-	require.Equal(t, observability.FrameOut, evs[2].Direction)
-	require.Equal(t, ocppj.MessageTypeCallError, evs[2].Type)
+	<-f.Sent()
+	// The reader and the writer report on their own goroutines: compare per direction.
+	var in, out []observability.FrameEvent
+	for _, ev := range rec.waitN(t, 4) {
+		if ev.Direction == observability.FrameIn {
+			in = append(in, ev)
+		} else {
+			out = append(out, ev)
+		}
+	}
+	require.Len(t, in, 2)
+	require.Equal(t, []byte(`not json`), in[0].Raw)
+	require.Equal(t, ocppj.MessageType(0), in[0].Type)
+	require.Equal(t, "bad", in[1].MsgID)
+	// The two answers may leave in either order.
+	require.Len(t, out, 2)
+	var ids []string
+	for _, ev := range out {
+		require.Equal(t, ocppj.MessageTypeCallError, ev.Type)
+		ids = append(ids, ev.MsgID)
+	}
+	require.ElementsMatch(t, []string{"-1", "bad"}, ids)
 }
 
 func TestFrameObserver_OutboundCallAndWriteError(t *testing.T) {
