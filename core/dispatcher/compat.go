@@ -20,6 +20,7 @@ import (
 //     the request type (wrong JSON type, bad date-time, not an object):
 //     FormationViolation (FormatViolation on 2.x);
 //   - an unsupported MessageTypeId: MessageTypeNotSupported, also on 1.6;
+//   - a frame that is not valid JSON: no reply (gocpp answers it by default);
 //   - an array with fewer than three elements: no reply (ocpp-go cannot read an
 //     id from it); a CALL with three or five elements, or whose action is not a
 //     string: FormationViolation, with the message id echoed.
@@ -44,6 +45,9 @@ func OCPPGoErrorCodeMapper() ErrorCodeMapper {
 				return "", false
 			}
 			return formation, true
+		case ErrorSourceCorruptFrame:
+			// ocpp-go logs a frame that is not JSON and answers nothing.
+			return "", false
 		case ErrorSourceSchema:
 			var ve *schema.ViolationError
 			if !errors.As(ctx.Err, &ve) {
