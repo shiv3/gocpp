@@ -110,13 +110,25 @@ func TestMessagesEndpoint(t *testing.T) {
 
 	got := messages(t, s, "?cp=CP1")
 	want := []string{"in CALL BootNotification", "out CALLRESULT BootNotification", "out CALL ClearCache", "in CALLERROR ClearCache"}
+	// An outbound frame is observed after its write returns, so a fast answer can be
+	// logged before the CALL it answers; it then has no action (see the docs).
+	if len(got) == 4 && got[2].Direction == In && got[3].Direction == Out {
+		want[2], want[3] = "in CALLERROR ", "out CALL ClearCache"
+		if got[2].MsgID != got[3].MsgID {
+			t.Fatalf("reply logged first, but ids differ: %+v", got)
+		}
+	}
 	for i, e := range got {
 		if s := e.Direction + " " + e.Type + " " + e.Action; s != want[i] {
 			t.Fatalf("entry %d: %q, want %q (%+v)", i, s, want[i], got)
 		}
 	}
-	if n := len(messages(t, s, "?action=ClearCache&direction=in")); n != 1 {
-		t.Fatalf("action+direction: %d", n)
+	wantIn := 1 // the CALLERROR, unless it was logged first and so has no action
+	if got[2].Direction == In {
+		wantIn = 0
+	}
+	if n := len(messages(t, s, "?action=ClearCache&direction=in")); n != wantIn {
+		t.Fatalf("action+direction: %d, want %d", n, wantIn)
 	}
 	if q := messages(t, s, fmt.Sprintf("?since=%d&limit=1", got[1].Seq)); len(q) != 1 || q[0].Seq != got[2].Seq {
 		t.Fatalf("since/limit: %+v", q)
