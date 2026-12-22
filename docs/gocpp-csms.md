@@ -527,7 +527,9 @@ in each connection's wire order, without serialising the handlers
 (`--inbound-concurrency` is not needed): charge point CALLs including actions nobody
 handles and invalid frames, the CSMS answers (CALLRESULT, CALLERROR), CSMS-initiated
 calls and their answers, and the 2.1 CALLRESULTERROR and SEND frames. `seq` counts the
-frames from 1 over all connections; per connection it follows the wire order.
+frames from 1 over all connections; per connection it follows the wire order, with one
+exception: an outbound frame is logged once its write returns, so an answer that
+arrives before that is logged before the CALL it answers, and then carries no `action`.
 
 ```json
 {"seq":7,"time":"2026-11-25T10:00:00.123Z","cpId":"CP1","version":"1.6","direction":"in",
