@@ -203,10 +203,13 @@ func TestTariffPerKWh(t *testing.T) {
 	if err != nil || c.TariffPerKWh != nil {
 		t.Fatalf("default: %v %v", c.TariffPerKWh, err)
 	}
-	for in, want := range map[string]float64{"0": 0, "0.25": 0.25, " 3 ": 3} {
-		c, err = parse(t, nil, "--tariff-per-kwh", in)
-		if err != nil || c.TariffPerKWh == nil || *c.TariffPerKWh != want {
-			t.Errorf("%q: %v %v", in, c, err)
+	for _, tc := range []struct {
+		in   string
+		want float64
+	}{{"0", 0}, {"0.25", 0.25}, {" 3 ", 3}} {
+		c, err = parse(t, nil, "--tariff-per-kwh", tc.in)
+		if err != nil || c.TariffPerKWh == nil || *c.TariffPerKWh != tc.want {
+			t.Errorf("%q: %v %v", tc.in, c, err)
 		}
 	}
 	c, err = parse(t, map[string]string{"GOCPP_CSMS_TARIFF_PER_KWH": "0.5"})

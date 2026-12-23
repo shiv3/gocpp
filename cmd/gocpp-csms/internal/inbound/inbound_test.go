@@ -413,10 +413,9 @@ func TestTariffTotalCost(t *testing.T) {
 		}
 		return s + `}`
 	}
-	run := func(price *float64, steps [][2]string) []string {
+	run := func(price *float64, steps [][2]string) {
 		t.Helper()
 		h := New(Options{Txns: txn.New(), TariffPerKWh: price})
-		var out []string
 		for _, st := range steps {
 			resp, err := h.Handle(context.Background(), Call{CPID: "CP1", Version: ocppj.V201, Action: "TransactionEvent", Payload: json.RawMessage(st[0])})
 			if err != nil {
@@ -429,9 +428,7 @@ func TestTariffTotalCost(t *testing.T) {
 			if string(resp) != st[1] {
 				t.Errorf("price %v, %s: %s, want %s", price, st[0], resp, st[1])
 			}
-			out = append(out, string(resp))
 		}
-		return out
 	}
 	free, priced := 0.0, 0.3
 	// Free: 0.00 on Ended, even without meter values; nothing on Started/Updated.
