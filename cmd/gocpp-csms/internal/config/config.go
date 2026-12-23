@@ -172,6 +172,10 @@ type Config struct {
 	// IDTokenEVSEs maps an id token (lower-cased) to the EVSEs it is allowed
 	// on in 2.x answers; an empty list means none. Unlisted = every EVSE.
 	IDTokenEVSEs map[string][]int
+	// DataTransferVendors maps a vendorId to the messageIds accepted for it
+	// in charge point DataTransfer; an empty list accepts every messageId.
+	// Unlisted vendors are answered UnknownVendorId.
+	DataTransferVendors map[string][]string
 
 	// Record writes the NDJSON frame log on stdout.
 	Record bool
@@ -213,6 +217,7 @@ func Bind(b *Binder) *Config {
 	b.Var(idTokenStatusesValue{&c.IDTokenStatuses}, "id-token-statuses", "", "comma-separated token=status pairs answered instead of Accepted in Authorize, StartTransaction and TransactionEvent, for example TAG-INV=Invalid,TAG-EXP=Expired (tokens match case-insensitively)")
 	b.Var(idTokenGroupsValue{&c.IDTokenGroups}, "id-token-groups", "", "comma-separated token=group pairs: the group is answered as parentIdTag (1.6) or groupIdToken (2.x) in Authorize, StartTransaction and TransactionEvent, for example TAG-A=FAMILY,TAG-B=FAMILY (tokens match case-insensitively)")
 	b.Var(idTokenEVSEsValue{&c.IDTokenEVSEs}, "id-token-evses", "", "comma-separated token=evses pairs restricting a token to some EVSEs in 2.x answers (idTokenInfo.evseId), evses being ids joined by + or none (status NotAtThisLocation), for example TAG-E1=1,TAG-E12=1+2,TAG-NONE=none")
+	b.Var(dataTransferVendorsValue{&c.DataTransferVendors}, "data-transfer-vendors", "", "comma-separated vendorId[=messageId+messageId] entries whose charge point DataTransfer is answered Accepted (a listed vendor with other messageIds gets UnknownMessageId), for example com.example,org.acme=Ping+Status")
 	b.Bool(&c.Record, "record", false, "write one NDJSON line per received charge point CALL on stdout")
 	b.Bool(&c.Announce, "announce", false, `write "E2E_CSMS_PORTS {\"ocpp\":N,\"http\":N}" as the first stdout line`)
 	return c
