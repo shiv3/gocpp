@@ -1,6 +1,10 @@
 package dispatcher
 
-import "github.com/shiv3/gocpp/core/ocppj"
+import (
+	"sync"
+
+	"github.com/shiv3/gocpp/core/ocppj"
+)
 
 // Inbound CALL/SEND scheduling. There is no dispatcher goroutine: the reader
 // starts a handler goroutine itself when a slot is free and otherwise parks the
@@ -24,6 +28,44 @@ import "github.com/shiv3/gocpp/core/ocppj"
 // The reader waits only when the queue is full (or, with a zero-size queue,
 // when all handler slots are busy). That is the back-pressure; below it
 // CALLRESULTs and pongs keep being read and resolved.
+
+// inboundSched is the scheduling state guarded by inMu (see above).
+type inboundSched struct {
+	inMu        sync.Mutex
+	inQ         []ocppj.Frame
+	running     int
+	gateOpen    bool
+	inSpace     chan struct{}
+	maxHandlers int
+}
+
+// HoldInbound makes the connection withhold inbound CALL and SEND handling until
+// ReleaseInbound is called. Call it before Start. The server side uses it so no
+// handler runs before the connection is registered and its connect callback has
+// returned. Connections that never call it dispatch immediately. Held frames wait
+// in the inbound queue (InboundQueueSize); the reader keeps resolving
+// CALLRESULTs until that queue is full.
+func (c *Conn) HoldInbound() {
+	c.inMu.Lock()
+	c.gateOpen = false
+	c.inMu.Unlock()
+}
+
+// ReleaseInbound opens the gate armed by HoldInbound and starts handling frames
+// that arrived meanwhile. Idempotent; a no-op when the gate was never armed.
+func (c *Conn) ReleaseInbound() {
+	c.inMu.Lock()
+	defer c.inMu.Unlock()
+	if c.gateOpen {
+		return
+	}
+	c.gateOpen = true
+	for len(c.inQ) > 0 && c.running < c.maxHandlers && c.ctx.Err() == nil {
+		c.running++
+		go c.handlerLoop(c.popLocked())
+	}
+	c.wakeReaderLocked()
+}
 
 // enqueueInbound hands a CALL/SEND to a handler. It returns false when the
 // connection context is done and the reader must stop.
