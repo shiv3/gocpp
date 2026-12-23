@@ -1,7 +1,6 @@
 package linkconv_test
 
 import (
-	"reflect"
 	"testing"
 
 	"google.golang.org/protobuf/proto"
@@ -13,8 +12,9 @@ import (
 
 // FuzzLinkDecode decodes arbitrary bytes as the link messages a peer sends and
 // converts them to gateway types. Conversion never panics, is stable (a value
-// converted back and forth again is unchanged), and a wire value out of the
-// range of the gateway type never turns into a different, defined value.
+// converted back and forth again encodes the same; proto.Equal, so an empty
+// and a nil map are alike), and a wire value out of the range of the gateway
+// type never turns into a different, defined value.
 func FuzzLinkDecode(f *testing.F) {
 	type seed struct {
 		sel uint8
@@ -47,18 +47,14 @@ func FuzzLinkDecode(f *testing.F) {
 			if e.Kind >= gateway.KindCall && e.Kind <= gateway.KindOrphanResult && uint32(e.Kind) != pb.Kind {
 				t.Fatalf("wire kind %d decoded as %v", pb.Kind, e.Kind)
 			}
-			if e2 := linkconv.EnvFromPB(linkconv.EnvToPB(e)); !reflect.DeepEqual(e, e2) {
-				t.Fatalf("envelope not stable:\n%#v\n%#v", e, e2)
-			}
+			stable(t, linkconv.EnvToPB(e), linkconv.EnvToPB(linkconv.EnvFromPB(linkconv.EnvToPB(e))))
 		case 1:
 			var pb linkpb.Reply
 			if proto.Unmarshal(raw, &pb) != nil {
 				return
 			}
 			r := linkconv.ReplyFromPB(&pb)
-			if r2 := linkconv.ReplyFromPB(linkconv.ReplyToPB(r)); !reflect.DeepEqual(r, r2) {
-				t.Fatalf("reply not stable:\n%#v\n%#v", r, r2)
-			}
+			stable(t, linkconv.ReplyToPB(r), linkconv.ReplyToPB(linkconv.ReplyFromPB(linkconv.ReplyToPB(r))))
 		case 2:
 			var pb linkpb.CallReply
 			if proto.Unmarshal(raw, &pb) != nil {
@@ -68,9 +64,7 @@ func FuzzLinkDecode(f *testing.F) {
 			if r.Sent != gateway.SentUnknown && r.Sent <= gateway.Answered && uint32(r.Sent) != pb.Sent {
 				t.Fatalf("wire sent %d decoded as %v", pb.Sent, r.Sent)
 			}
-			if r2 := linkconv.CallRepFromPB(linkconv.CallRepToPB(r)); !reflect.DeepEqual(r, r2) {
-				t.Fatalf("call reply not stable:\n%#v\n%#v", r, r2)
-			}
+			stable(t, linkconv.CallRepToPB(r), linkconv.CallRepToPB(linkconv.CallRepFromPB(linkconv.CallRepToPB(r))))
 		case 3:
 			var pb linkpb.BackendInfo
 			if proto.Unmarshal(raw, &pb) != nil {
@@ -80,18 +74,21 @@ func FuzzLinkDecode(f *testing.F) {
 			if b.Role <= gateway.RoleCaller && uint32(b.Role) != pb.Role {
 				t.Fatalf("wire role %d decoded as %v", pb.Role, b.Role)
 			}
-			if b2 := linkconv.InfoBackendFromPB(linkconv.InfoBackendToPB(b)); !reflect.DeepEqual(b, b2) {
-				t.Fatalf("backend info not stable:\n%#v\n%#v", b, b2)
-			}
+			stable(t, linkconv.InfoBackendToPB(b), linkconv.InfoBackendToPB(linkconv.InfoBackendFromPB(linkconv.InfoBackendToPB(b))))
 		case 4:
 			var pb linkpb.ConnectReply
 			if proto.Unmarshal(raw, &pb) != nil {
 				return
 			}
 			r := linkconv.ConnectRepFromPB(&pb)
-			if r2 := linkconv.ConnectRepFromPB(linkconv.ConnectRepToPB(r)); !reflect.DeepEqual(r, r2) {
-				t.Fatalf("connect reply not stable:\n%#v\n%#v", r, r2)
-			}
+			stable(t, linkconv.ConnectRepToPB(r), linkconv.ConnectRepToPB(linkconv.ConnectRepFromPB(linkconv.ConnectRepToPB(r))))
 		}
 	})
+}
+
+func stable(t *testing.T, a, b proto.Message) {
+	t.Helper()
+	if !proto.Equal(a, b) {
+		t.Fatalf("conversion not stable:\n%v\n%v", a, b)
+	}
 }
