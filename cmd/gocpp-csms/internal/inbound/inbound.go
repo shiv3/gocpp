@@ -25,6 +25,7 @@ import (
 	"time"
 
 	"github.com/shiv3/gocpp/cmd/gocpp-csms/internal/actions"
+	"github.com/shiv3/gocpp/cmd/gocpp-csms/internal/config"
 	"github.com/shiv3/gocpp/cmd/gocpp-csms/internal/recorder"
 	"github.com/shiv3/gocpp/cmd/gocpp-csms/internal/txn"
 	"github.com/shiv3/gocpp/core/codec"
@@ -68,6 +69,9 @@ type Options struct {
 	// status answered for it in Authorize, StartTransaction (1.6) and
 	// TransactionEvent (2.x). Tokens not listed are Accepted.
 	IDTokenStatuses map[string]string
+	// BootStatuses maps a charge point id to the BootNotification status
+	// answered instead of Accepted (see boot.go).
+	BootStatuses map[string]config.BootStatus
 	// BootInterval is the interval of BootNotification answers (seconds).
 	BootInterval int
 	Logger       *slog.Logger
@@ -83,6 +87,9 @@ type Handler struct {
 	overrides map[string]Responder // version|action
 	observers []Observer
 	wrappers  []Middleware
+
+	bootMu sync.Mutex
+	boot   map[string]*bootState // cpId -> state, only for BootStatuses ids
 }
 
 // Middleware wraps the answer of every action (an override or the default):
@@ -101,7 +108,7 @@ func New(opts Options) *Handler {
 	if opts.BootInterval < 1 {
 		opts.BootInterval = 300
 	}
-	return &Handler{opts: opts, overrides: map[string]Responder{}}
+	return &Handler{opts: opts, overrides: map[string]Responder{}, boot: map[string]*bootState{}}
 }
 
 // Override makes r answer action on connections of version v.
@@ -170,6 +177,9 @@ func (h *Handler) Handle(ctx context.Context, call Call) (json.RawMessage, error
 	if r == nil {
 		r = h.Default
 	}
+	if err := h.bootGate(call); err != nil {
+		r = func(context.Context, Call) (json.RawMessage, error) { return nil, err }
+	}
 	for i := len(wrappers) - 1; i >= 0; i-- {
 		r = wrappers[i](r)
 	}
@@ -201,7 +211,7 @@ func (h *Handler) Default(ctx context.Context, call Call) (json.RawMessage, erro
 	}
 	switch call.Action {
 	case "BootNotification":
-		return marshal(map[string]any{"currentTime": h.now(), "interval": h.opts.BootInterval, "status": "Accepted"})
+		return marshal(map[string]any{"currentTime": h.now(), "interval": h.opts.BootInterval, "status": h.bootStatus(call.CPID)})
 	case "Heartbeat":
 		return marshal(map[string]any{"currentTime": h.now()})
 	case "DataTransfer":

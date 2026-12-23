@@ -97,3 +97,32 @@ func TestIDTokenStatuses(t *testing.T) {
 		t.Error("bad env value accepted")
 	}
 }
+
+func TestBootStatuses(t *testing.T) {
+	c, err := parse(t, nil)
+	if err != nil || len(c.BootStatuses) != 0 {
+		t.Fatalf("default: %v %v", c.BootStatuses, err)
+	}
+	c, err = parse(t, nil, "--boot-statuses", "CP1=Pending:1, cp2=Rejected,A=B=Pending")
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := map[string]BootStatus{"CP1": {"Pending", 1}, "cp2": {"Rejected", 0}, "A=B": {"Pending", 0}}
+	if len(c.BootStatuses) != len(want) {
+		t.Fatalf("got %v", c.BootStatuses)
+	}
+	for k, v := range want {
+		if c.BootStatuses[k] != v {
+			t.Errorf("%s = %v, want %v", k, c.BootStatuses[k], v)
+		}
+	}
+	c, err = parse(t, map[string]string{"GOCPP_CSMS_BOOT_STATUSES": "X=Rejected:2"})
+	if err != nil || c.BootStatuses["X"] != (BootStatus{"Rejected", 2}) {
+		t.Fatalf("env: %v %v", c, err)
+	}
+	for _, bad := range []string{"CP", "=Pending", "CP=", "CP=Accepted", "CP=pending", "CP=Pending:0", "CP=Pending:x", "CP=Pending:", "CP=Pending,", "CP=Pending,CP=Rejected", "CP=Pending,,D=Rejected"} {
+		if _, err := parse(t, nil, "--boot-statuses", bad); err == nil {
+			t.Errorf("%q: no error", bad)
+		}
+	}
+}

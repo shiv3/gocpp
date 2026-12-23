@@ -162,6 +162,10 @@ type Config struct {
 	// IDTokenStatuses maps an id token (lower-cased) to the authorization
 	// status answered for it; empty = every token Accepted.
 	IDTokenStatuses map[string]string
+	// BootStatuses maps a charge point id to the BootNotification status it
+	// is answered (Pending or Rejected) and for how many boots; empty =
+	// every charge point Accepted.
+	BootStatuses map[string]BootStatus
 
 	// Record writes the NDJSON frame log on stdout.
 	Record bool
@@ -200,6 +204,7 @@ func Bind(b *Binder) *Config {
 	b.Int(&c.BootInterval, "boot-interval", 300, "heartbeat interval (seconds) sent in BootNotification answers")
 	b.String(&c.Schema, "schema", "strict", "schema validation of charge point messages: strict, tolerant, lenient or off")
 	b.Var(idTokenStatusesValue{&c.IDTokenStatuses}, "id-token-statuses", "", "comma-separated token=status pairs answered instead of Accepted in Authorize, StartTransaction and TransactionEvent, for example TAG-INV=Invalid,TAG-EXP=Expired (tokens match case-insensitively)")
+	b.Var(bootStatusesValue{&c.BootStatuses}, "boot-statuses", "", "comma-separated cpId=Pending or cpId=Rejected entries answered instead of Accepted in BootNotification, optionally :N for only the first N boots (then Accepted), for example CP1=Pending:1,CP2=Rejected; 2.x connections get SecurityError for other CALLs meanwhile")
 	b.Bool(&c.Record, "record", false, "write one NDJSON line per received charge point CALL on stdout")
 	b.Bool(&c.Announce, "announce", false, `write "E2E_CSMS_PORTS {\"ocpp\":N,\"http\":N}" as the first stdout line`)
 	return c

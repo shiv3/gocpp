@@ -212,6 +212,7 @@ on the command line wins. An environment value that does not parse is a usage er
 | `--boot-interval` | `300` | `interval` of BootNotification answers |
 | `--schema` | `strict` | validation of charge point messages: `strict`, `tolerant`, `lenient`, `off` |
 | `--id-token-statuses` | empty | `token=status` list answered instead of `Accepted`, see "Answers to the charge point" |
+| `--boot-statuses` | empty | `cpId=Pending[:N]` / `cpId=Rejected[:N]` BootNotification answers, see "Answers to the charge point" |
 | `--record` | `false` | NDJSON frame lines on stdout (format of the legacy mode) |
 | `--announce` | `false` | `E2E_CSMS_PORTS {"ocpp":N,"http":N}` as the first stdout line |
 
@@ -244,8 +245,8 @@ Basic Auth and the certificate check can be combined; both must pass.
 Every action a charge point may send in its version is answered with a schema-valid
 answer that accepts it, except where noted (DataTransfer, `--id-token-statuses`):
 
-- BootNotification `Accepted` with `--boot-interval` and `currentTime`; Heartbeat
-  `currentTime`.
+- BootNotification `Accepted` with `--boot-interval` and `currentTime` (see
+  `--boot-statuses` below); Heartbeat `currentTime`.
 - Authorize: `Accepted` (`idTagInfo` in 1.6, `idTokenInfo` in 2.x), see
   `--id-token-statuses` below.
 - DataTransfer: `{"status":"UnknownVendorId"}` in all three versions. This CSMS
@@ -299,6 +300,48 @@ conf MUST contain the id and the status) and the transaction stays in the store 
 usual. It is the station that stops it (1.6 3.5.4, `StopTransactionOnInvalidId`), and
 its StopTransaction then pairs with the stored transaction. A 2.x TransactionEvent with
 a refused token is likewise recorded as the event it is.
+
+#### `--boot-statuses`
+
+A comma-separated list `cpId=Pending` or `cpId=Rejected`, each optionally followed by `:N`
+(environment `GOCPP_CSMS_BOOT_STATUSES`), for example `CP1=Pending:1,CP2=Rejected`.
+Default empty: every BootNotification is `Accepted`, as before. A listed charge point
+(id matched exactly) gets that status, with `--boot-interval` and `currentTime`, in its
+BootNotification answers: in every one, or with `:N` in the first N (counted per charge
+point id since the process started), after which it is `Accepted`. `CP1=Pending:1` is
+the "Pending first, Accepted on the next boot" precondition of the 2.0.1 Pending test
+cases.
+
+After a listed 2.0.1 / 2.1 charge point was answered `Pending` or `Rejected`, and until a
+later BootNotification of it is answered `Accepted`, every CALL from it other than
+BootNotification gets the CALLERROR `SecurityError` (2.0.1 B02.FR.09 for Pending,
+B03.FR.07 for Rejected). While `Pending` the exception of B02.FR.09 applies: a message the
+CSMS triggered is answered as usual. Triggered means: after a TriggerMessage was sent to
+the charge point (through `POST /command` or an extension), the `requestedMessage` action
+(`SignCertificate` for the `Sign...Certificate` values); after a GetBaseReport or
+GetReport, NotifyReport. These stay allowed until the next BootNotification. A trigger
+counts once its frame is written, so a station that answers within microseconds could in
+theory race it. A 2.1 SEND gets no CALLERROR (it has no answer). Nothing is closed while
+Pending (B02.FR.06).
+
+The CSMS itself initiates nothing towards a Pending or Rejected charge point, but the
+control API sends what it is asked to, so a test can still drive a station or check its
+side (2.0.1 B02.FR.01, B02.FR.05, B03.FR.08, the TriggerMessage of the Pending/Rejected
+test cases).
+
+1.6 connections get the Pending or Rejected answer (1.6 4.2), but their other CALLs are
+answered as usual: 1.6 4.2 forbids the Charge Point to send them and defines no Central
+System answer for when it does.
+
+`--controller-boot-policy` (controller profile) replaces the BootNotification answer of
+every charge point; when both are set, its answer is the one sent and `--boot-statuses`
+neither answers nor gates anything. Start-up fails (exit 2) on an entry without `=`, an
+empty entry or id, a status other than `Pending` or `Rejected` (spelled exactly), a count
+below 1, or an id listed twice.
+
+With it a client can check the CSMS side of 2.0.1 B02.FR.09 and B03.FR.07, and drive the
+station side of B02 and B03 (interval and retry B02.FR.04, B02.FR.08, B03.FR.02,
+B03.FR.06) and of 1.6 4.2.
 
 Transactions are tracked per charge point and connector:
 
