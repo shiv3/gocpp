@@ -88,3 +88,12 @@ func TestParseConfig_LinkWriteLinger(t *testing.T) {
 	_, err = parseConfig([]string{"--id", "g", "--link", "nats", "--link-write-linger", "200us"})
 	require.ErrorContains(t, err, "gRPC link only")
 }
+
+func TestParseConfig_AdvertiseMetrics(t *testing.T) {
+	c, err := parseConfig([]string{"--id", "g", "--link-insecure", "--advertise-metrics", "gw-0.gateway:9102"})
+	require.NoError(t, err)
+	require.Equal(t, "gw-0.gateway:9102", c.AdvertiseMetrics)
+	c, err = parseConfig([]string{"--id", "g", "--link-insecure"})
+	require.NoError(t, err)
+	require.Empty(t, c.AdvertiseMetrics)
+}

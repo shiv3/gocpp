@@ -280,6 +280,9 @@ func serve(args []string) error {
 	if cfg.AdvertiseAdmin != "" {
 		gw.SetGatewayLabel(ctx, "admin", cfg.AdvertiseAdmin)
 	}
+	if cfg.AdvertiseMetrics != "" {
+		gw.SetGatewayLabel(ctx, "metrics", cfg.AdvertiseMetrics)
+	}
 	gw.SetGatewayLabel(ctx, "caps", "route.v1,attrs.set,send.21,cancel,orphan")
 
 	if cfg.RoutePolicyFile != "" {
