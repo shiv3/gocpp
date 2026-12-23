@@ -153,6 +153,10 @@ their heavy dependencies stay out of the core dependency tree:
 | [`addons/router-redis`](addons/router-redis/) | `storage.MessageRouter` over Redis Pub/Sub (multi-instance CSMS; deprecated, see docs/clustering.md) |
 | [`addons/router-nats`](addons/router-nats/) | `storage.MessageRouter` over NATS request/reply (deprecated, see docs/clustering.md) |
 | [`addons/router-temporal`](addons/router-temporal/) | Durable Temporal-backed `MessageRouter` (experimental; deprecated, see docs/clustering.md) |
+| [`addons/registry-redis`](addons/registry-redis/) | `storage.SessionRegistry` on Redis (gateway mode, see docs/gateway.md) |
+| [`addons/link-grpc`](addons/link-grpc/) | gRPC link between gateways and backends (see docs/gateway.md) |
+| [`addons/link-nats`](addons/link-nats/) | NATS link between gateways and backends (see docs/gateway.md) |
+| [`addons/rollout`](addons/rollout/) | Automatic promotion of a backend canary: stages, gates, auto-rollback (see docs/rollout.md) |
 | [`addons/statefsm`](addons/statefsm/) | OCPP 1.6 connector state-machine helper |
 | [`addons/tenant`](addons/tenant/) | Multi-tenant partitioning of the pluggable stores |
 
