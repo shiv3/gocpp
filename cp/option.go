@@ -436,10 +436,15 @@ func WithMessageIDPolicy(p dispatcher.MessageIDPolicy) Option {
 // were written against it. It is shorthand for, in order:
 //
 //   - WithOCPPGoValidation(): ocpp-go's validation instead of WithLenientSchema()
+//
 //   - WithAnswerInvalidResponses(true): an invalid CALLRESULT is answered with a CALLERROR
+//
 //   - WithErrorCodeMapper(dispatcher.OCPPGoErrorCodeMapper())
+//
 //   - WithMessageIDPolicy(dispatcher.MessageIDDrop)
+//
 //   - WithTimeEncoding(UTC, whole seconds)
+//
 //   - WithUnlimitedMessageSize(): ocpp-go reads without a size limit
 //
 //   - WithWebSocketPingInterval(54s): ocpp-go's client pings every 54s; pong
