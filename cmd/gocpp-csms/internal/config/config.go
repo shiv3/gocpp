@@ -179,6 +179,10 @@ type Config struct {
 	// TariffPerKWh, if set, is the price per kWh used for totalCost in the
 	// answer to a 2.x TransactionEvent Ended; nil = no totalCost.
 	TariffPerKWh *float64
+	// BootStatuses maps a charge point id to the BootNotification status it
+	// is answered (Pending or Rejected) and for how many boots; empty =
+	// every charge point Accepted.
+	BootStatuses map[string]BootStatus
 
 	// Record writes the NDJSON frame log on stdout.
 	Record bool
@@ -222,6 +226,7 @@ func Bind(b *Binder) *Config {
 	b.Var(idTokenEVSEsValue{&c.IDTokenEVSEs}, "id-token-evses", "", "comma-separated token=evses pairs restricting a token to some EVSEs in 2.x answers (idTokenInfo.evseId), evses being ids joined by + or none (status NotAtThisLocation), for example TAG-E1=1,TAG-E12=1+2,TAG-NONE=none")
 	b.Var(dataTransferVendorsValue{&c.DataTransferVendors}, "data-transfer-vendors", "", "comma-separated vendorId[=messageId+messageId] entries whose charge point DataTransfer is answered Accepted (a listed vendor with other messageIds gets UnknownMessageId), for example com.example,org.acme=Ping+Status")
 	b.Var(tariffValue{&c.TariffPerKWh}, "tariff-per-kwh", "", "price per kWh: answer 2.x TransactionEvent Ended with totalCost = energy x price (0 = free transactions, totalCost 0.00); empty = no totalCost")
+	b.Var(bootStatusesValue{&c.BootStatuses}, "boot-statuses", "", "comma-separated cpId=Pending or cpId=Rejected entries answered instead of Accepted in BootNotification, optionally :N for only the first N boots (then Accepted), for example CP1=Pending:1,CP2=Rejected; 2.x connections get SecurityError for other CALLs meanwhile")
 	b.Bool(&c.Record, "record", false, "write one NDJSON line per received charge point CALL on stdout")
 	b.Bool(&c.Announce, "announce", false, `write "E2E_CSMS_PORTS {\"ocpp\":N,\"http\":N}" as the first stdout line`)
 	return c
