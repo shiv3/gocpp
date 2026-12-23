@@ -483,6 +483,11 @@ GetCompositeSchedule and returns the charge point's answer.
 - Boot policy (`--controller-boot-policy`): answer BootNotification `Pending` (interval
   `--controller-boot-pending-interval`, default 30 s) for every charge point not in
   `--controller-known-cps` (comma separated). Known ones get the normal answer.
+  With `--controller-known-from-registry` (needs `--hosted`) a charge point that is
+  registered in the hosted registry at the time of its BootNotification is known too, so
+  registrations added or deleted through `/registrations` take effect at once. Without
+  the flag only `--controller-known-cps` counts. The flag is refused at start without
+  `--controller-boot-policy` or without `--hosted`.
 - Lenient parsing: `--lenient-empty-numbers`, `--lenient-missing-charging-rate-unit`,
   `--lenient-vendor-measurands` and `--lenient-time-location ZONE` map to the library's
   lenient options and switch the schema mode to lenient (they win over `--schema`);
