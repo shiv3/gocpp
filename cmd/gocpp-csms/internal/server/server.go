@@ -88,9 +88,12 @@ func New(cfg *config.Config, logger *slog.Logger, stdout io.Writer, exts ...Exte
 	if cfg.Record {
 		rec = s.rec
 	}
-	in := inbound.New(inbound.Options{Txns: txns, Recorder: rec, BootInterval: cfg.BootInterval, IDTokenStatuses: cfg.IDTokenStatuses, IDTokenGroups: cfg.IDTokenGroups, IDTokenEVSEs: cfg.IDTokenEVSEs, DataTransferVendors: cfg.DataTransferVendors, TariffPerKWh: cfg.TariffPerKWh, Logger: logger})
+	in := inbound.New(inbound.Options{Txns: txns, Recorder: rec, BootInterval: cfg.BootInterval, IDTokenStatuses: cfg.IDTokenStatuses, IDTokenGroups: cfg.IDTokenGroups, IDTokenEVSEs: cfg.IDTokenEVSEs, DataTransferVendors: cfg.DataTransferVendors, TariffPerKWh: cfg.TariffPerKWh, BootStatuses: cfg.BootStatuses, Logger: logger})
 
 	h := &Hooks{Config: cfg, Logger: logger, Inbound: in, Txns: txns, Recorder: rec, Metrics: promReg}
+	if len(cfg.BootStatuses) > 0 {
+		h.FrameObserver(in.ObserveBootFrames)
+	}
 	if h.authenticator, err = defaultAuthenticator(cfg); err != nil {
 		return nil, err
 	}
