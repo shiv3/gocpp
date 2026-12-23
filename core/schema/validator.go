@@ -112,8 +112,12 @@ func collectSchemaStrings(doc any, in *interner) {
 
 // Validate checks raw JSON against the schema.
 func (v *Validator) Validate(raw []byte) error {
+	// Numbers are read as json.Number, as on the lenient path, so the validator
+	// compares their exact values: decoded as float64, 1.0000000000000000001
+	// would pass "integer" and strict would accept what lenient rejects.
 	var inst any
 	dec := json.NewDecoder(bytes.NewReader(raw))
+	dec.UseNumber()
 	if err := dec.Decode(&inst); err != nil {
 		return fmt.Errorf("decode instance: %w", err)
 	}
