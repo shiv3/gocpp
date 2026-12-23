@@ -262,3 +262,51 @@ func TestOverrideAndObserve(t *testing.T) {
 		t.Fatalf("observed %q", seen)
 	}
 }
+
+func TestIDTokenEVSEs(t *testing.T) {
+	reg, err := actions.Schemas()
+	if err != nil {
+		t.Fatal(err)
+	}
+	h := New(Options{
+		Txns:            txn.New(),
+		IDTokenStatuses: map[string]string{"tag-blk": "Blocked", "tag-none-exp": "Expired"},
+		IDTokenEVSEs:    map[string][]int{"tag-e1": {1}, "tag-e12": {1, 2}, "tag-none": {}, "tag-none-exp": {}, "tag-blk": {2}},
+	})
+	answer := func(v ocppj.Version, action, payload string) string {
+		t.Helper()
+		resp, err := h.Handle(context.Background(), Call{CPID: "CP1", Version: v, Action: action, Payload: json.RawMessage(payload)})
+		if err != nil {
+			t.Fatal(err)
+		}
+		val, _ := reg.Lookup(string(v), action, "response")
+		if err := val.Validate(resp); err != nil {
+			t.Errorf("%s %s: %s is not schema-valid: %v", v, action, resp, err)
+		}
+		return string(resp)
+	}
+	for _, v := range []ocppj.Version{ocppj.V201, ocppj.V21} {
+		for _, c := range []struct{ tag, want string }{
+			{"OTHER", `{"idTokenInfo":{"status":"Accepted"}}`},
+			{"Tag-E1", `{"idTokenInfo":{"evseId":[1],"status":"Accepted"}}`},
+			{"TAG-E12", `{"idTokenInfo":{"evseId":[1,2],"status":"Accepted"}}`},
+			{"tag-none", `{"idTokenInfo":{"status":"NotAtThisLocation"}}`},
+			{"TAG-NONE-EXP", `{"idTokenInfo":{"status":"Expired"}}`},
+			{"TAG-BLK", `{"idTokenInfo":{"evseId":[2],"status":"Blocked"}}`},
+		} {
+			if got := answer(v, "Authorize", `{"idToken":{"idToken":"`+c.tag+`","type":"ISO14443"}}`); got != c.want {
+				t.Errorf("%s Authorize %s: %s", v, c.tag, got)
+			}
+			ev := `{"eventType":"Started","timestamp":"2026-01-01T00:00:00Z","triggerReason":"Authorized","seqNo":0,"transactionInfo":{"transactionId":"t-` + c.tag + `"},"idToken":{"idToken":"` + c.tag + `","type":"ISO14443"}}`
+			if got := answer(v, "TransactionEvent", ev); got != c.want {
+				t.Errorf("%s TransactionEvent %s: %s", v, c.tag, got)
+			}
+		}
+	}
+	// 1.6 has no EVSE restriction: the list is ignored.
+	for _, c := range []struct{ tag, want string }{{"TAG-E1", "Accepted"}, {"TAG-NONE", "Accepted"}, {"TAG-BLK", "Blocked"}} {
+		if got := answer(ocppj.V16, "Authorize", `{"idTag":"`+c.tag+`"}`); got != `{"idTagInfo":{"status":"`+c.want+`"}}` {
+			t.Errorf("1.6 Authorize %s: %s", c.tag, got)
+		}
+	}
+}

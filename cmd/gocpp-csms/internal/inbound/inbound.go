@@ -68,6 +68,10 @@ type Options struct {
 	// status answered for it in Authorize, StartTransaction (1.6) and
 	// TransactionEvent (2.x). Tokens not listed are Accepted.
 	IDTokenStatuses map[string]string
+	// IDTokenEVSEs maps an id token, lower-cased, to the EVSEs it may charge
+	// on, answered as idTokenInfo.evseId on 2.x connections; an empty list
+	// means no EVSE (status NotAtThisLocation). 1.6 answers ignore it.
+	IDTokenEVSEs map[string][]int
 	// BootInterval is the interval of BootNotification answers (seconds).
 	BootInterval int
 	Logger       *slog.Logger
@@ -369,7 +373,7 @@ func (h *Handler) transactionEvent(call Call) (json.RawMessage, error) {
 	}
 	h.opts.Txns.Apply(call.CPID, ev)
 	if req.IDToken != nil {
-		return marshal(map[string]any{"idTokenInfo": map[string]string{"status": h.idStatus(call, req.IDToken.IDToken)}})
+		return marshal(map[string]any{"idTokenInfo": h.idTokenInfo(call, req.IDToken.IDToken)})
 	}
 	return json.RawMessage(`{}`), nil
 }
@@ -389,7 +393,26 @@ func (h *Handler) authorize(call Call) (json.RawMessage, error) {
 		} `json:"idToken"`
 	}
 	_ = json.Unmarshal(call.Payload, &req)
-	return marshal(map[string]any{"idTokenInfo": map[string]string{"status": h.idStatus(call, req.IDToken.IDToken)}})
+	return marshal(map[string]any{"idTokenInfo": h.idTokenInfo(call, req.IDToken.IDToken)})
+}
+
+// idTokenInfo is the 2.x idTokenInfo answered for token: its status and, when
+// --id-token-evses lists the token, the EVSEs it is allowed on (2.0.1
+// C01.FR.20) or, for an empty list, status NotAtThisLocation without evseId
+// (C01.FR.22). A status --id-token-statuses lists for the token wins.
+func (h *Handler) idTokenInfo(call Call, token string) map[string]any {
+	info := map[string]any{"status": h.idStatus(call, token)}
+	key := strings.ToLower(token)
+	evses, ok := h.opts.IDTokenEVSEs[key]
+	if !ok {
+		return info
+	}
+	if len(evses) > 0 {
+		info["evseId"] = evses
+	} else if _, listed := h.opts.IDTokenStatuses[key]; !listed {
+		info["status"] = "NotAtThisLocation"
+	}
+	return info
 }
 
 // idStatus is the authorization status to answer for token: the configured
