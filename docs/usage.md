@@ -270,6 +270,27 @@ v16client.NewCSMS(conn).GetConfigurationAsync(ctx, req, func(resp v16msg.GetConf
 - `cp.WithTLSConfig(*tls.Config)` controls the `wss://` dial: custom roots, client
   certificates for mutual TLS (Security Profile 2/3), etc. (CSMS-side TLS is configured on
   the `http.Server` that serves `srv.Handler()`.)
+- `core/security` builds both sides for Security Profile 2 and 3 (OCPP 2.0.1 Part 2 §A00):
+  `security.ServerConfig(profile, ServerOptions{Certificates, ClientCAs})` for the
+  `http.Server` (TLS 1.2 minimum, the four A00.FR.318 suites including the two `TLS_RSA_*`
+  ones that Go leaves off unless listed, an RSA and an ECDSA certificate side by side, a
+  required client certificate for profile 3) and `security.ClientConfig(profile,
+  ClientOptions{RootCAs, CSMSHost, Certificate})` for `cp.WithTLSConfig` (verifies the CSMS
+  certificate by Common Name as A00.FR.309 requires; Go's own check accepts only
+  subjectAltNames). `security.CheckStationCertificate` checks the O and CN of a profile 3
+  station certificate (A00.FR.404/405) in an authenticator.
+
+  ```go
+  srvTLS, _ := security.ServerConfig(security.ProfileTLSBasicAuth,
+      security.ServerOptions{Certificates: []tls.Certificate{ecdsaCert, rsaCert}})
+  hs := &http.Server{Addr: ":443", Handler: srv.Handler(), TLSConfig: srvTLS}
+  go hs.ListenAndServeTLS("", "")
+
+  cliTLS, _ := security.ClientConfig(security.ProfileTLSBasicAuth,
+      security.ClientOptions{RootCAs: roots, CSMSHost: "csms.example.com"})
+  client := cp.NewClient("CP1", "wss://csms.example.com/ocpp/CP1",
+      cp.WithBasicAuth("CP1", password), cp.WithTLSConfig(cliTLS))
+  ```
 
 ### Keepalive, Heartbeat, serialization, offline queue
 
