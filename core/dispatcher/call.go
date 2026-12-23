@@ -114,14 +114,16 @@ func (c *Conn) call(ctx context.Context, action string, reqPayload []byte, acqui
 func (c *Conn) maybeSendResultError(msgID, action string, cause error) {
 	if c.version != ocppj.V21 {
 		if c.cfg.AnswerInvalidResponse {
-			def := ocppj.NewCallError(SchemaErrorCode(cause), cause.Error(), nil)
+			def := ocppj.NewCallError(SchemaErrorCode(cause), schemaDescription(cause), nil)
 			if wire, reply := c.pipe.MapBuiltinError(ErrorSourceSchema, action, cause, def, true); reply {
 				c.trySendCallErrorWire(msgID, wire, def.Description)
 			}
 		}
 		return
 	}
-	c.sendCallResultError(msgID, ocppj.WrapCallError(ocppj.ErrorCodeFormatViolation, cause, nil))
+	ce := ocppj.WrapCallError(ocppj.ErrorCodeFormatViolation, cause, nil)
+	ce.Description = schemaDescription(cause)
+	c.sendCallResultError(msgID, ce)
 }
 
 type sentHookKey struct{}
