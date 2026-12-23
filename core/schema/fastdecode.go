@@ -32,6 +32,12 @@ func fastDecode(raw []byte, in *interner) (inst any, ok bool) {
 	if !ok {
 		return nil, false
 	}
+	// Anything after the object leaves the input to the reference decoder,
+	// which rejects it.
+	d.skipSpace()
+	if d.i != len(d.b) {
+		return nil, false
+	}
 	return m, true
 }
 

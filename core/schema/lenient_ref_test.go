@@ -192,6 +192,11 @@ func refValidateLenient(v *Validator, raw []byte, opts LenientOptions) (out []by
 	if err := dec.Decode(&inst); err != nil {
 		return nil, nil, fmt.Errorf("decode instance: %w", err)
 	}
+	// A payload is exactly one JSON value; the production path rejects trailing
+	// data since the trailing-bytes fix, and the reference follows it.
+	if err := requireEOF(dec); err != nil {
+		return nil, nil, fmt.Errorf("decode instance: %w", err)
+	}
 
 	// A JSON null payload stands for "no fields": several stacks send
 	// [2,"id","Heartbeat",null]. Treat it as an empty object (soft keyword "type")
