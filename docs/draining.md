@@ -76,7 +76,7 @@ onto a new release.
 
 ```go
 srv := csms.NewServer(
-    csms.WithSessionRegistry(reg, csms.SessionConfig{Version: "v2", Label: "canary"}),
+    csms.WithSessionRegistry(reg, csms.SessionConfig{Version: "v2", Labels: map[string]string{"group": "canary"}}),
     csms.WithSessionAttributes(func(r *http.Request, id string) map[string]string {
         return map[string]string{"site": siteOf(id), "vendor": vendorOf(r)}
     }))
@@ -104,8 +104,9 @@ reserved prefix `attr.` (`Session.Attrs()` returns them without it); the prefix
 `route.` is reserved for routing decisions written by a gateway: `route.pool` is the
 pool the session's messages are routed to. A gateway with a registry that implements
 `storage.RouteWriter` (the in-memory registry and `registry-redis` do) writes it
-asynchronously when the decision changes and at claim, so `Server.Sessions` can list
-"which chargers are on the canary" across gateways; it is a copy for operators, not
+asynchronously when the decision changes and at claim, so an operator reading the
+registry (`SessionRegistry.Lookup` / `LookupMany`) can see which pool a charger is on,
+across gateways; it is a copy for operators, not
 read by the routing path, and with a rule limited to some actions it follows the
 latest message.
 Attribute keys starting with `gocpp.` are interpreted by a gateway (`gocpp.busy`),

@@ -12,8 +12,10 @@ core/ocppj                OCPP-J framing (Call/CallResult/CallError), msg IDs, e
 core/transport            WS interface (coder/websocket impl, FakeWS for tests)
 ```
 
-Per-version generated code (`v16`, `v201`, `v21`) sits beside the API layer and depends
-only on `core/ocppj` (message values) and `core/schema` (embedded schemas). The
+Per-version generated code (`v16`, `v201`, `v21`) sits beside the API layer. Its
+`messages` and `profiles` packages depend only on `core/ocppj` (message values),
+`core/schema` (embedded schemas) and `core/types`; the `client`, `handlers` and `calls`
+packages are thin typed wrappers over `csms` / `cp`. The
 dispatcher is **version-agnostic**: adding a version added zero dispatcher code — the
 key §1 boundary, validated across 1.6/2.0.1/2.1.
 
@@ -64,8 +66,9 @@ Output is deterministic: `make codegen && git diff --exit-code` must stay clean.
 ## Pluggability (Phase 4)
 
 `core/storage`, `core/auth`, `core/observability` define interfaces with in-memory / NoOp
-defaults, wired into the CSMS via options. Real adapters (Redis/NATS/Postgres) are
-post-v1.0; the interfaces are the frozen candidates.
+defaults, wired into the CSMS via options. Redis and NATS adapters ship as separate
+addon modules (see [addons/README.md](../addons/README.md)); no Postgres adapter exists.
+The interfaces are the frozen candidates.
 
 ## Sessions across instances, and deploys
 

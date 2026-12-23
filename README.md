@@ -223,9 +223,12 @@ schema mode is set.
 ## Production features
 
 ```go
+metrics, err := otelmetrics.New(meterProvider) // OpenTelemetry metrics (or prom.New(reg), which returns only the Metrics)
+if err != nil { log.Fatal(err) }
+
 srv := csms.NewServer(
-    csms.WithAuthenticator(auth.BasicAuth(verify)),     // Security Profile 1/2 (verify(cpID, password))
-    csms.WithMetrics(otelmetrics.New(meterProvider)),   // OpenTelemetry metrics (or prom.New for Prometheus)
+    csms.WithAuthenticator(auth.BasicAuth(verify)),     // Security Profile 1/2 (verify(cpID, password) (auth.Identity, error))
+    csms.WithMetrics(metrics),
     csms.WithTracerProvider(tp),                        // OpenTelemetry spans
     csms.WithConnectionRegistry(myRegistry),            // pluggable
     csms.WithCPIDExtractor(extractCPID),                // dynamic path routing, e.g. /{org}/{cpId}
