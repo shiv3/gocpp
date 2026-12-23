@@ -176,6 +176,9 @@ type Config struct {
 	// in charge point DataTransfer; an empty list accepts every messageId.
 	// Unlisted vendors are answered UnknownVendorId.
 	DataTransferVendors map[string][]string
+	// TariffPerKWh, if set, is the price per kWh used for totalCost in the
+	// answer to a 2.x TransactionEvent Ended; nil = no totalCost.
+	TariffPerKWh *float64
 
 	// Record writes the NDJSON frame log on stdout.
 	Record bool
@@ -218,6 +221,7 @@ func Bind(b *Binder) *Config {
 	b.Var(idTokenGroupsValue{&c.IDTokenGroups}, "id-token-groups", "", "comma-separated token=group pairs: the group is answered as parentIdTag (1.6) or groupIdToken (2.x) in Authorize, StartTransaction and TransactionEvent, for example TAG-A=FAMILY,TAG-B=FAMILY (tokens match case-insensitively)")
 	b.Var(idTokenEVSEsValue{&c.IDTokenEVSEs}, "id-token-evses", "", "comma-separated token=evses pairs restricting a token to some EVSEs in 2.x answers (idTokenInfo.evseId), evses being ids joined by + or none (status NotAtThisLocation), for example TAG-E1=1,TAG-E12=1+2,TAG-NONE=none")
 	b.Var(dataTransferVendorsValue{&c.DataTransferVendors}, "data-transfer-vendors", "", "comma-separated vendorId[=messageId+messageId] entries whose charge point DataTransfer is answered Accepted (a listed vendor with other messageIds gets UnknownMessageId), for example com.example,org.acme=Ping+Status")
+	b.Var(tariffValue{&c.TariffPerKWh}, "tariff-per-kwh", "", "price per kWh: answer 2.x TransactionEvent Ended with totalCost = energy x price (0 = free transactions, totalCost 0.00); empty = no totalCost")
 	b.Bool(&c.Record, "record", false, "write one NDJSON line per received charge point CALL on stdout")
 	b.Bool(&c.Announce, "announce", false, `write "E2E_CSMS_PORTS {\"ocpp\":N,\"http\":N}" as the first stdout line`)
 	return c
