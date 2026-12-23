@@ -333,9 +333,10 @@ test cases).
 answered as usual: 1.6 4.2 forbids the Charge Point to send them and defines no Central
 System answer for when it does.
 
-`--controller-boot-policy` (controller profile) replaces the BootNotification answer of
-every charge point; when both are set, its answer is the one sent and `--boot-statuses`
-neither answers nor gates anything. Start-up fails (exit 2) on an entry without `=`, an
+With `--controller-boot-policy` (controller profile) also set, a charge point outside
+`--controller-known-cps` gets the controller's `Pending`, which `--boot-statuses` neither
+changes nor gates; a known one gets the normal answer, `--boot-statuses` included.
+Start-up fails (exit 2) on an entry without `=`, an
 empty entry or id, a status other than `Pending` or `Rejected` (spelled exactly), a count
 below 1, or an id listed twice.
 
