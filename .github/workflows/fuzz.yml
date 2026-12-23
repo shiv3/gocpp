@@ -27,6 +27,7 @@ jobs:
           - {pkg: ./core/schema, name: FuzzTypedDecode}
           - {pkg: ./linkconv, name: FuzzLinkDecode, dir: addons/link-grpc}
           - {pkg: ./core/dispatcher, name: FuzzConnInbound}
+          - {pkg: ./core/codec, name: FuzzUnmarshalIntegral}
     steps:
       - uses: actions/checkout@v6
       - uses: actions/setup-go@v6

@@ -251,14 +251,20 @@ func setStringAtPath(inst any, loc []string, val string) {
 	}
 }
 
-// decodeGeneric is the reference decoder the fast one falls back to: first JSON
-// value of raw, numbers kept as json.Number.
+// decodeGeneric is the reference decoder the fast one falls back to: the JSON
+// value of raw (nothing but whitespace may follow it), numbers kept as
+// json.Number.
 func decodeGeneric(raw []byte) (any, error) {
 	dec := json.NewDecoder(bytes.NewReader(raw))
 	dec.UseNumber()
 	var inst any
-	err := dec.Decode(&inst)
-	return inst, err
+	if err := dec.Decode(&inst); err != nil {
+		return nil, err
+	}
+	if err := requireEOF(dec); err != nil {
+		return nil, err
+	}
+	return inst, nil
 }
 
 // isEmptyObject reports whether raw is "{}" with optional JSON whitespace around
