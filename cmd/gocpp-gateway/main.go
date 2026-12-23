@@ -117,6 +117,13 @@ func natsSecurityOptions(cfg config) []nats.Option {
 	return o
 }
 
+// natsLinkUnprotected reports a NATS link with neither TLS nor client
+// authentication: no tls:// URL, CA, credentials or client certificate (a
+// client certificate turns on TLS and authenticates the gateway).
+func natsLinkUnprotected(cfg config) bool {
+	return !strings.Contains(cfg.NATSURL, "tls://") && cfg.NATSCA == "" && cfg.NATSCreds == "" && cfg.NATSCert == ""
+}
+
 // redisTLS builds the TLS configuration of the Redis connection.
 func redisTLS(cfg config) (*tls.Config, error) {
 	tc := &tls.Config{MinVersion: tls.VersionTLS12, ServerName: cfg.RedisSNI}
@@ -176,7 +183,7 @@ func serve(args []string) error {
 	switch cfg.Link {
 	case "nats":
 		nopts := natsSecurityOptions(cfg)
-		if !strings.Contains(cfg.NATSURL, "tls://") && cfg.NATSCA == "" && cfg.NATSCreds == "" {
+		if natsLinkUnprotected(cfg) {
 			log.Warn("the NATS link is neither encrypted nor authenticated: anyone who can reach the server can read every message and send commands; use tls:// with --nats-tls-ca, credentials and subject permissions (docs/gateway.md, security)")
 		}
 		nopts = append(nopts, nats.PingInterval(cfg.LinkKeepalive))
