@@ -23,9 +23,10 @@ type asyncJob struct {
 //
 // When SerializeOutboundCalls is set (the default), calls wait in the same
 // per-connection FIFO as synchronous DoCall (at most one outstanding request);
-// cb fires in submission order, after the call's slot has been released, so a
-// callback may itself issue calls. Otherwise each call runs in its own goroutine
-// and cb fires as responses arrive.
+// cb fires in submission order, after the call has given up or handed on its
+// slot, so a callback may itself issue calls. A call whose ctx ends after it was
+// sent keeps the slot until the answer or CallTimeout, as in DoCall. Otherwise
+// each call runs in its own goroutine and cb fires as responses arrive.
 //
 // It returns an error synchronously only if the call could not be accepted: a nil
 // callback, a connection that is closed/not started, or (serialized mode) a full
@@ -106,10 +107,9 @@ func (c *Conn) enqueueAsync(job asyncJob) error {
 	return nil
 }
 
-// runAsyncJob runs a job that owns the call slot.
+// runAsyncJob runs a job that owns the call slot; call releases it.
 func (c *Conn) runAsyncJob(job asyncJob, prev, own chan struct{}) {
 	resp, err := c.call(job.ctx, job.action, job.payload, false)
-	c.slot.release()
 	c.finishAsync(job, prev, own, resp, err)
 }
 
