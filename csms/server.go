@@ -573,7 +573,8 @@ func (s *Server) upgradeWillSucceed(r *http.Request) bool {
 		for _, p := range strings.Split(h, ",") {
 			p = strings.TrimSpace(p)
 			for _, ours := range s.cfg.subProtocols {
-				if p == ours {
+				// Case-insensitive, as websocket.Accept selects it.
+				if strings.EqualFold(p, ours) {
 					return true
 				}
 			}
