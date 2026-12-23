@@ -374,7 +374,7 @@ func (s *stream) dispatch(ctx context.Context, up gateway.Upstream, f *linkpb.Ga
 	case *linkpb.GatewayFrame_Notify:
 		s.spawn(func() {
 			var e *linkpb.WireError
-			if s.closing.Load() && gateway.Kind(b.Notify.Kind) != gateway.KindSessionClosed {
+			if s.closing.Load() && linkconv.KindFromPB(b.Notify.Kind) != gateway.KindSessionClosed {
 				e = linkconv.ErrToPB(gateway.EncodeError(gateway.ErrGatewayDraining))
 			} else {
 				e = linkconv.ErrToPB(gateway.EncodeError(up.Notify(ctx, linkconv.EnvFromPB(b.Notify))))

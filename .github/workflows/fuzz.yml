@@ -25,6 +25,7 @@ jobs:
           - {pkg: ./core/schema, name: FuzzDecodeEquivalence}
           - {pkg: ./core/schema, name: FuzzValidatorInvariants}
           - {pkg: ./core/schema, name: FuzzTypedDecode}
+          - {pkg: ./linkconv, name: FuzzLinkDecode, dir: addons/link-grpc}
           - {pkg: ./core/dispatcher, name: FuzzConnInbound}
     steps:
       - uses: actions/checkout@v6
@@ -32,6 +33,7 @@ jobs:
         with:
           go-version: "1.26"
       - name: fuzz ${{ matrix.target.name }}
+        working-directory: ${{ matrix.target.dir || '.' }}
         run: go test -run '^$' -fuzz '^${{ matrix.target.name }}$' -fuzztime '${{ inputs.fuzztime || '30s' }}' ${{ matrix.target.pkg }}
       # A failing input is written under testdata/fuzz; keep it for a regression test.
       - uses: actions/upload-artifact@v4
