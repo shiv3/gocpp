@@ -262,3 +262,34 @@ func TestOverrideAndObserve(t *testing.T) {
 		t.Fatalf("observed %q", seen)
 	}
 }
+
+func TestDataTransferVendors(t *testing.T) {
+	reg, err := actions.Schemas()
+	if err != nil {
+		t.Fatal(err)
+	}
+	h := New(Options{Txns: txn.New(), DataTransferVendors: map[string][]string{"com.example": {}, "org.Acme": {"Ping", "Status"}}})
+	for _, v := range actions.Versions {
+		for _, c := range []struct{ payload, want string }{
+			{`{"vendorId":"other"}`, "UnknownVendorId"},
+			{`{"vendorId":"com.example"}`, "Accepted"},
+			{`{"vendorId":"com.example","messageId":"anything","data":"x"}`, "Accepted"},
+			{`{"vendorId":"org.Acme","messageId":"Ping"}`, "Accepted"},
+			{`{"vendorId":"org.Acme","messageId":"Status"}`, "Accepted"},
+			{`{"vendorId":"org.Acme","messageId":"Other"}`, "UnknownMessageId"},
+			{`{"vendorId":"org.Acme"}`, "UnknownMessageId"},
+			// Case: 1.6 ids are CiStrings, 2.x ids are compared exactly.
+			{`{"vendorId":"ORG.ACME","messageId":"ping"}`, map[bool]string{true: "Accepted", false: "UnknownVendorId"}[v == ocppj.V16]},
+			{`{"vendorId":"org.Acme","messageId":"ping"}`, map[bool]string{true: "Accepted", false: "UnknownMessageId"}[v == ocppj.V16]},
+		} {
+			resp, err := h.Handle(context.Background(), Call{Version: v, Action: "DataTransfer", Payload: json.RawMessage(c.payload)})
+			if err != nil || string(resp) != `{"status":"`+c.want+`"}` {
+				t.Errorf("%s %s: %s, %v; want %s", v, c.payload, resp, err, c.want)
+			}
+			val, _ := reg.Lookup(string(v), "DataTransfer", "response")
+			if err := val.Validate(resp); err != nil {
+				t.Errorf("%s: %v", v, err)
+			}
+		}
+	}
+}

@@ -2,7 +2,9 @@ package config
 
 import (
 	"flag"
+	"fmt"
 	"io"
+	"strings"
 	"testing"
 	"time"
 )
@@ -95,5 +97,28 @@ func TestIDTokenStatuses(t *testing.T) {
 	}
 	if _, err := parse(t, map[string]string{"GOCPP_CSMS_ID_TOKEN_STATUSES": "T=Bogus"}); err == nil {
 		t.Error("bad env value accepted")
+	}
+}
+
+func TestDataTransferVendors(t *testing.T) {
+	c, err := parse(t, nil)
+	if err != nil || len(c.DataTransferVendors) != 0 {
+		t.Fatalf("default: %v %v", c.DataTransferVendors, err)
+	}
+	c, err = parse(t, nil, "--data-transfer-vendors", "com.example, org.Acme=Ping+status ")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := fmt.Sprint(c.DataTransferVendors); got != "map[com.example:[] org.Acme:[Ping status]]" {
+		t.Fatalf("got %s", got)
+	}
+	c, err = parse(t, map[string]string{"GOCPP_CSMS_DATA_TRANSFER_VENDORS": "v=m"})
+	if err != nil || fmt.Sprint(c.DataTransferVendors) != "map[v:[m]]" {
+		t.Fatalf("env: %v %v", c, err)
+	}
+	for _, bad := range []string{"=m", "v=", "v=m+", "v,", ",v", "v,V", "v=m+M", strings.Repeat("v", 256), "v=" + strings.Repeat("m", 51)} {
+		if _, err := parse(t, nil, "--data-transfer-vendors", bad); err == nil {
+			t.Errorf("%q: no error", bad)
+		}
 	}
 }

@@ -68,6 +68,10 @@ type Options struct {
 	// status answered for it in Authorize, StartTransaction (1.6) and
 	// TransactionEvent (2.x). Tokens not listed are Accepted.
 	IDTokenStatuses map[string]string
+	// DataTransferVendors maps a vendorId to the messageIds accepted for it
+	// in DataTransfer (empty = every messageId); unlisted vendors are
+	// answered UnknownVendorId.
+	DataTransferVendors map[string][]string
 	// BootInterval is the interval of BootNotification answers (seconds).
 	BootInterval int
 	Logger       *slog.Logger
@@ -205,8 +209,7 @@ func (h *Handler) Default(ctx context.Context, call Call) (json.RawMessage, erro
 	case "Heartbeat":
 		return marshal(map[string]any{"currentTime": h.now()})
 	case "DataTransfer":
-		// No vendor is implemented here (OCPP 1.6 4.3, 2.0.1 and 2.1 P02).
-		return json.RawMessage(`{"status":"UnknownVendorId"}`), nil
+		return h.dataTransfer(call)
 	case "SignCertificate", "GetCertificateStatus", "NotifyEVChargingNeeds",
 		"NotifyEVChargingSchedule", "RequestBatterySwap", "PullDynamicScheduleUpdate":
 		return json.RawMessage(`{"status":"Accepted"}`), nil
@@ -390,6 +393,43 @@ func (h *Handler) authorize(call Call) (json.RawMessage, error) {
 	}
 	_ = json.Unmarshal(call.Payload, &req)
 	return marshal(map[string]any{"idTokenInfo": map[string]string{"status": h.idStatus(call, req.IDToken.IDToken)}})
+}
+
+// dataTransfer answers DataTransfer: UnknownVendorId unless
+// --data-transfer-vendors lists the vendorId (OCPP 1.6 4.3, 2.0.1 and 2.1
+// P02.FR.06), then UnknownMessageId when the vendor has a messageId list
+// without the request's messageId (P02.FR.07), else Accepted. 1.6 compares
+// case-insensitively (CiString255Type, CiString50Type); 2.x exactly.
+func (h *Handler) dataTransfer(call Call) (json.RawMessage, error) {
+	if len(h.opts.DataTransferVendors) == 0 {
+		return json.RawMessage(`{"status":"UnknownVendorId"}`), nil
+	}
+	var req struct {
+		VendorID  string  `json:"vendorId"`
+		MessageID *string `json:"messageId"`
+	}
+	_ = json.Unmarshal(call.Payload, &req)
+	same := func(a, b string) bool { return a == b }
+	if call.Version == ocppj.V16 {
+		same = strings.EqualFold
+	}
+	for vendor, msgs := range h.opts.DataTransferVendors {
+		if !same(vendor, req.VendorID) {
+			continue
+		}
+		if len(msgs) == 0 {
+			return json.RawMessage(`{"status":"Accepted"}`), nil
+		}
+		if req.MessageID != nil {
+			for _, m := range msgs {
+				if same(m, *req.MessageID) {
+					return json.RawMessage(`{"status":"Accepted"}`), nil
+				}
+			}
+		}
+		return json.RawMessage(`{"status":"UnknownMessageId"}`), nil
+	}
+	return json.RawMessage(`{"status":"UnknownVendorId"}`), nil
 }
 
 // idStatus is the authorization status to answer for token: the configured

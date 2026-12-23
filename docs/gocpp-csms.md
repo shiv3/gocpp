@@ -212,6 +212,7 @@ on the command line wins. An environment value that does not parse is a usage er
 | `--boot-interval` | `300` | `interval` of BootNotification answers |
 | `--schema` | `strict` | validation of charge point messages: `strict`, `tolerant`, `lenient`, `off` |
 | `--id-token-statuses` | empty | `token=status` list answered instead of `Accepted`, see "Answers to the charge point" |
+| `--data-transfer-vendors` | empty | vendorIds (and messageIds) whose DataTransfer is `Accepted`, see "Answers to the charge point" |
 | `--record` | `false` | NDJSON frame lines on stdout (format of the legacy mode) |
 | `--announce` | `false` | `E2E_CSMS_PORTS {"ocpp":N,"http":N}` as the first stdout line |
 
@@ -251,6 +252,7 @@ answer that accepts it, except where noted (DataTransfer, `--id-token-statuses`)
 - DataTransfer: `{"status":"UnknownVendorId"}` in all three versions. This CSMS
   implements no vendor, and the specification asks for that status when the recipient
   has no implementation for the vendorId (1.6 4.3; 2.0.1 and 2.1 P02, DataTransferStatusEnumType).
+  `--data-transfer-vendors` below names vendors that are answered otherwise.
 - SignCertificate, GetCertificateStatus, NotifyEVChargingNeeds,
   NotifyEVChargingSchedule, RequestBatterySwap, PullDynamicScheduleUpdate:
   `{"status":"Accepted"}`. Get15118EVCertificate: `Failed` (an EXI installation
@@ -299,6 +301,29 @@ conf MUST contain the id and the status) and the transaction stays in the store 
 usual. It is the station that stops it (1.6 3.5.4, `StopTransactionOnInvalidId`), and
 its StopTransaction then pairs with the stored transaction. A 2.x TransactionEvent with
 a refused token is likewise recorded as the event it is.
+
+#### `--data-transfer-vendors`
+
+A comma-separated list of vendorIds, each optionally followed by `=` and messageIds
+joined by `+` (environment `GOCPP_CSMS_DATA_TRANSFER_VENDORS`), for example
+`com.example,org.acme=Ping+Status`. Default empty: every DataTransfer is answered
+`UnknownVendorId`, as before. A DataTransfer from a charge point is answered
+
+- `UnknownVendorId` when its `vendorId` is not listed (2.0.1 P02.FR.06, 1.6 4.3),
+- `Accepted` when the vendor is listed without messageIds (any or no `messageId`),
+- `Accepted` when the vendor is listed with messageIds and the request's `messageId` is
+  one of them,
+- `UnknownMessageId` when the vendor is listed with messageIds and the request's
+  `messageId` is another one or absent (2.0.1 P02.FR.07, 1.6 4.3 "messageId mismatch (if
+  used)").
+
+No `data` is answered. On 1.6 connections ids are compared case-insensitively (vendorId is
+a CiString255Type, messageId a CiString50Type); on 2.x exactly (string). Start-up fails
+(exit 2) on an empty entry, an empty or too long vendorId (255) or messageId (50), or two
+vendorIds or two messageIds of one vendor that differ only in case.
+
+With it a client can tell the two refusals apart: it can check the CSMS side of 2.0.1
+P02.FR.06 and P02.FR.07 (and 1.6 4.3) for its own DataTransfer messages.
 
 Transactions are tracked per charge point and connector:
 
