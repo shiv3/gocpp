@@ -88,7 +88,7 @@ func New(cfg *config.Config, logger *slog.Logger, stdout io.Writer, exts ...Exte
 	if cfg.Record {
 		rec = s.rec
 	}
-	in := inbound.New(inbound.Options{Txns: txns, Recorder: rec, BootInterval: cfg.BootInterval, IDTokenStatuses: cfg.IDTokenStatuses, IDTokenGroups: cfg.IDTokenGroups, Logger: logger})
+	in := inbound.New(inbound.Options{Txns: txns, Recorder: rec, BootInterval: cfg.BootInterval, IDTokenStatuses: cfg.IDTokenStatuses, IDTokenGroups: cfg.IDTokenGroups, IDTokenEVSEs: cfg.IDTokenEVSEs, Logger: logger})
 
 	h := &Hooks{Config: cfg, Logger: logger, Inbound: in, Txns: txns, Recorder: rec, Metrics: promReg}
 	if h.authenticator, err = defaultAuthenticator(cfg); err != nil {

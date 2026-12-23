@@ -2,6 +2,7 @@ package config
 
 import (
 	"flag"
+	"fmt"
 	"io"
 	"strings"
 	"testing"
@@ -148,5 +149,28 @@ func TestMaxActiveTransactions(t *testing.T) {
 	}
 	if _, err := parse(t, nil, "--max-active-transactions", "-1"); err == nil {
 		t.Fatal("negative accepted")
+	}
+}
+
+func TestIDTokenEVSEs(t *testing.T) {
+	c, err := parse(t, nil)
+	if err != nil || len(c.IDTokenEVSEs) != 0 {
+		t.Fatalf("default: %v %v", c.IDTokenEVSEs, err)
+	}
+	c, err = parse(t, nil, "--id-token-evses", "TAG-E1=1, tag-e12=2+1,TAG-NONE=none")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := fmt.Sprint(c.IDTokenEVSEs); got != "map[tag-e1:[1] tag-e12:[2 1] tag-none:[]]" {
+		t.Fatalf("got %s", got)
+	}
+	c, err = parse(t, map[string]string{"GOCPP_CSMS_ID_TOKEN_EVSES": "T=3"})
+	if err != nil || fmt.Sprint(c.IDTokenEVSEs["t"]) != "[3]" {
+		t.Fatalf("env: %v %v", c, err)
+	}
+	for _, bad := range []string{"T", "=1", "T=", "T=0", "T=-1", "T=a", "T=1+", "T=1+1", "T=None", "T=1,", "T=1,t=2", "T=1,,U=2"} {
+		if _, err := parse(t, nil, "--id-token-evses", bad); err == nil {
+			t.Errorf("%q: no error", bad)
+		}
 	}
 }

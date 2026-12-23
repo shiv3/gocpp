@@ -214,6 +214,7 @@ on the command line wins. An environment value that does not parse is a usage er
 | `--schema` | `strict` | validation of charge point messages: `strict`, `tolerant`, `lenient`, `off` |
 | `--id-token-statuses` | empty | `token=status` list answered instead of `Accepted`, see "Answers to the charge point" |
 | `--id-token-groups` | empty | `token=group` list answered as `parentIdTag` / `groupIdToken`, see "Answers to the charge point" |
+| `--id-token-evses` | empty | `token=evses` list restricting tokens to EVSEs (2.x), see "Answers to the charge point" |
 | `--record` | `false` | NDJSON frame lines on stdout (format of the legacy mode) |
 | `--announce` | `false` | `E2E_CSMS_PORTS {"ocpp":N,"http":N}` as the first stdout line |
 
@@ -325,6 +326,31 @@ listed twice.
 With it a client can check the CSMS side of 2.0.1 C01.FR.06, C09.FR.02, C09.FR.09 and
 C09.FR.12 (the answer carries the token's group) and drive the station side of C09 and of
 1.6 3.10 (stop a transaction with another token of the same group).
+
+#### `--id-token-evses`
+
+A comma-separated list `token=evses` (environment `GOCPP_CSMS_ID_TOKEN_EVSES`), `evses`
+being EVSE ids joined by `+` or the word `none`, for example
+`TAG-E1=1,TAG-E12=1+2,TAG-NONE=none`. Default empty: every token is allowed on every EVSE
+and no `evseId` is answered, as before. On 2.0.1 and 2.1 connections, wherever an
+`idTokenInfo` is answered for a listed token (Authorize, TransactionEvent with an
+`idToken`):
+
+- EVSE ids: `idTokenInfo.evseId` is that list, in the order given (2.0.1 C01.FR.20); the
+  status is unchanged.
+- `none`: status `NotAtThisLocation` and no `evseId` (2.0.1 C01.FR.22).
+- Unlisted: no `evseId` (2.0.1 C01.FR.19, allowed on any EVSE).
+
+A status `--id-token-statuses` lists for the same token wins over `NotAtThisLocation`.
+2.0.1 C01.FR.18 (valid token, but not for the type of EVSE the station has) is answered
+with `--id-token-statuses TAG=NotAllowedTypeEVSE`. 1.6 has no EVSE restriction in
+`idTagInfo`: 1.6 connections ignore this list. Tokens match case-insensitively; EVSE ids
+are integers of at least 1 (EVSE 0 is the whole station). Start-up fails (exit 2) on an
+entry without `=`, an empty entry or token, a value that is neither `none` nor ids, an id
+listed twice, or a token listed twice.
+
+With it a client can check the CSMS side of 2.0.1 C01.FR.19, C01.FR.20 and C01.FR.22, and
+drive the station side of C01.FR.21 (charging only on the EVSEs in the answer).
 
 Transactions are tracked per charge point and connector:
 

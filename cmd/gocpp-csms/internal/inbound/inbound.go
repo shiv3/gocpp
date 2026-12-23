@@ -72,6 +72,10 @@ type Options struct {
 	// as parentIdTag (1.6) or groupIdToken (2.x) wherever idTagInfo or
 	// idTokenInfo is answered for the token. Tokens not listed get none.
 	IDTokenGroups map[string]string
+	// IDTokenEVSEs maps an id token, lower-cased, to the EVSEs it may charge
+	// on, answered as idTokenInfo.evseId on 2.x connections; an empty list
+	// means no EVSE (status NotAtThisLocation). 1.6 answers ignore it.
+	IDTokenEVSEs map[string][]int
 	// BootInterval is the interval of BootNotification answers (seconds).
 	BootInterval int
 	Logger       *slog.Logger
@@ -373,7 +377,7 @@ func (h *Handler) transactionEvent(call Call) (json.RawMessage, error) {
 	}
 	h.opts.Txns.Apply(call.CPID, ev)
 	if req.IDToken != nil {
-		return marshal(map[string]any{"idTokenInfo": h.idInfo(call, req.IDToken.IDToken)})
+		return marshal(map[string]any{"idTokenInfo": h.idTokenInfo(call, req.IDToken.IDToken)})
 	}
 	return json.RawMessage(`{}`), nil
 }
@@ -393,7 +397,27 @@ func (h *Handler) authorize(call Call) (json.RawMessage, error) {
 		} `json:"idToken"`
 	}
 	_ = json.Unmarshal(call.Payload, &req)
-	return marshal(map[string]any{"idTokenInfo": h.idInfo(call, req.IDToken.IDToken)})
+	return marshal(map[string]any{"idTokenInfo": h.idTokenInfo(call, req.IDToken.IDToken)})
+}
+
+// idTokenInfo is the 2.x idTokenInfo answered for token: its status and, when
+// --id-token-evses lists the token, the EVSEs it is allowed on (2.0.1
+// C01.FR.20) or, for an empty list, status NotAtThisLocation without evseId
+// (C01.FR.22). A status --id-token-statuses lists for the token wins; a
+// group from --id-token-groups is kept (see idInfo).
+func (h *Handler) idTokenInfo(call Call, token string) map[string]any {
+	info := h.idInfo(call, token)
+	key := strings.ToLower(token)
+	evses, ok := h.opts.IDTokenEVSEs[key]
+	if !ok {
+		return info
+	}
+	if len(evses) > 0 {
+		info["evseId"] = evses
+	} else if _, listed := h.opts.IDTokenStatuses[key]; !listed {
+		info["status"] = "NotAtThisLocation"
+	}
+	return info
 }
 
 // idInfo is the idTagInfo (1.6) or idTokenInfo (2.x) answered for token:
