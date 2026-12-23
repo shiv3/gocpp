@@ -35,7 +35,7 @@ func Send[Req any](ctx context.Context, c *Client, m ocppj.SendMessage[Req], req
 	if conn == nil {
 		return ocppj.ErrNotConnected
 	}
-	payload, err := codec.Marshal(req)
+	payload, err := codec.MarshalWire(req)
 	if err != nil {
 		return err
 	}

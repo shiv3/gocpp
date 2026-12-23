@@ -26,8 +26,12 @@ const (
 )
 
 // TimeEncoding controls how date-time values are written on the wire. The zero
-// value changes nothing. Some chargers reject fractional seconds or a non-UTC
-// offset; OCPP itself only requires RFC 3339.
+// value changes nothing here. OCPP 2.0.1 Part 2 §2.1 (dateTime) allows at most
+// three fractional digits and strongly recommends UTC; the typed csms and cp
+// APIs already write 2.0.1/2.1 message types that way (codec.MarshalWire), so
+// TimePrecisionMicros and TimePrecisionNanos are non-conformant for 2.x. OCPP
+// 1.6 has no digit limit and recommends UTC. Some chargers also reject
+// fractional seconds; TimePrecisionSeconds serves those.
 type TimeEncoding struct {
 	// UTC converts every date-time to UTC and writes it with a "Z" suffix.
 	UTC bool

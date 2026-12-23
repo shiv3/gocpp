@@ -23,7 +23,7 @@ func On[Req, Resp any](c *Client, m ocppj.Message[Req, Resp], h func(ctx context
 		if err != nil {
 			return nil, err
 		}
-		return codec.Marshal(resp)
+		return codec.MarshalWire(resp)
 	})
 	return nil
 }
@@ -66,7 +66,7 @@ func Call[Req, Resp any](ctx context.Context, c *Client, m ocppj.Message[Req, Re
 	if err := dispatcher.CheckDirection(dispatcher.RoleCP, dispatcher.OpCall, m.Direction); err != nil {
 		return zero, err
 	}
-	reqPayload, err := codec.Marshal(req)
+	reqPayload, err := codec.MarshalWire(req)
 	if err != nil {
 		return zero, fmt.Errorf("marshal request: %w", err)
 	}
@@ -95,7 +95,7 @@ func CallAsync[Req, Resp any](ctx context.Context, c *Client, m ocppj.Message[Re
 	if conn == nil {
 		return ocppj.ErrNotConnected
 	}
-	reqPayload, err := codec.Marshal(req)
+	reqPayload, err := codec.MarshalWire(req)
 	if err != nil {
 		return fmt.Errorf("marshal request: %w", err)
 	}
