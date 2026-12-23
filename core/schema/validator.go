@@ -41,6 +41,7 @@ func New(fsys fs.FS, name string) (*Validator, error) {
 		return nil, fmt.Errorf("parse schema %s: %w", name, err)
 	}
 	c := jsonschema.NewCompiler()
+	c.RegisterFormat(dateTimeFormat)
 	if err := c.AddResource(name, doc); err != nil {
 		return nil, fmt.Errorf("add schema %s: %w", name, err)
 	}
