@@ -368,11 +368,20 @@ func writeImports(b *strings.Builder, imports []string) {
 
 func writeEnums(b *strings.Builder, enums []ir.Enum) {
 	for _, e := range enums {
+		if e.Untyped {
+			fmt.Fprintf(b, "// %s lists the values of the schema definition of the same name.\n", e.GoName)
+			b.WriteString("// Fields that carry it are plain strings; the constants are untyped, so\n")
+			fmt.Fprintf(b, "// they assign to such a field directly. %s(s).Valid() checks a value.\n", e.GoName)
+		}
 		fmt.Fprintf(b, "type %s string\n\nconst (\n", e.GoName)
 		consts := make([]string, 0, len(e.Values))
 		for _, v := range e.Values {
 			name := e.GoName + exportEnumValue(v)
 			consts = append(consts, name)
+			if e.Untyped {
+				fmt.Fprintf(b, "\t%s = %q\n", name, v)
+				continue
+			}
 			fmt.Fprintf(b, "\t%s %s = %q\n", name, e.GoName, v)
 		}
 		b.WriteString(")\n\n")

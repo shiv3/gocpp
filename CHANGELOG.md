@@ -8,6 +8,7 @@ All notable changes to this project are documented here. The format is based on
 
 ### Added
 
+- Generated enum types for OCPP 2.0.1 and 2.1 (`v201/messages/enums.go`, `v21/messages/enums.go`, 88 and 110 types) and for the `$ref` enums of the 1.6 security extension: one named string type per schema `...EnumType` definition with a constant per value and `Valid()`, as ADR 0003 promised. The constants are untyped, so `Status: messages.RegistrationStatusEnumTypeAccepted` assigns to the existing `string` fields; `messages.RegistrationStatusEnumType(resp.Status).Valid()` checks a received value. Field types are unchanged.
 - `gocpp-csms serve --id-token-statuses` (`GOCPP_CSMS_ID_TOKEN_STATUSES`): a `token=status` list answered instead of `Accepted` in Authorize, 1.6 StartTransaction and 2.x TransactionEvent. Tokens match case-insensitively; a status a 1.6 connection does not define is answered `Invalid`. Default empty keeps every token `Accepted`.
 - CI job `test-32bit`: `go vet` and the test suite of the root module under `GOARCH=386`, and a `GOARCH=arm` build, so 32-bit overflows and 64-bit atomic alignment faults are caught.
 - Weekly `schema updates` workflow and `scripts/check-schema-updates.sh`: compares the vendored OCA schemas with the published ones (JSON-normalised) and, on a difference, fails and opens or updates an issue. It never commits. Needs the repository variables `V16_SCHEMA_URL`, `V201_SCHEMA_URL`, `V21_SCHEMA_URL`.
