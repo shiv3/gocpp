@@ -94,7 +94,9 @@ func TestServeRemoteWaitsForRunningHandlers(t *testing.T) {
 	case <-time.After(50 * time.Millisecond):
 	}
 	close(release)
-	<-errCh
+	if err := <-errCh; !errors.Is(err, context.Canceled) {
+		t.Fatalf("ServeRemote error = %v", err)
+	}
 	if !finished.Load() {
 		t.Fatal("returned before the handler finished")
 	}
