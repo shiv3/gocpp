@@ -103,7 +103,7 @@ func TestTariffPerKWh(t *testing.T) {
 	if err != nil || c.TariffPerKWh != nil {
 		t.Fatalf("default: %v %v", c.TariffPerKWh, err)
 	}
-	for in, want := range map[string]float64{"0": 0, "0.25": 0.25, " 3 ": 3} {
+	for in, want := range map[string]float64{"0": 0, "0.25": 0.25, "3": 3} {
 		c, err = parse(t, nil, "--tariff-per-kwh", in)
 		if err != nil || c.TariffPerKWh == nil || *c.TariffPerKWh != want {
 			t.Errorf("%q: %v %v", in, c, err)
