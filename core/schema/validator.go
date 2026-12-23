@@ -115,6 +115,7 @@ func collectSchemaStrings(doc any, in *interner) {
 func (v *Validator) Validate(raw []byte) error {
 	var inst any
 	dec := json.NewDecoder(bytes.NewReader(raw))
+	dec.UseNumber()
 	if err := dec.Decode(&inst); err != nil {
 		return fmt.Errorf("decode instance: %w", err)
 	}
