@@ -242,7 +242,7 @@ func TestPolicyStoreWatchWithNothingStoredWaitsForFirstPolicy(t *testing.T) {
 	require.True(t, ok)
 	require.EqualValues(t, 7, <-events)
 	cancel()
-	<-done
+	require.ErrorIs(t, <-done, context.Canceled)
 }
 
 func TestSingleInstanceRouterContract(t *testing.T) {

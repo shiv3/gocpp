@@ -35,14 +35,14 @@ type rig struct {
 	ctx    context.Context
 }
 
-func newRig(t *testing.T, id string, opts ...cp.Option) *rig {
+func newRig(t *testing.T, id string) *rig {
 	t.Helper()
 	srv := csms.NewServer(csms.WithSubProtocols("ocpp1.6"))
 	ts := httptest.NewServer(srv.Handler())
 	t.Cleanup(func() { ts.Close(); srv.Close() })
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 	t.Cleanup(cancel)
-	client := cp.NewClient(id, "ws"+ts.URL[len("http"):]+"/ocpp/"+id, append([]cp.Option{cp.WithSubProtocols("ocpp1.6")}, opts...)...)
+	client := cp.NewClient(id, "ws"+ts.URL[len("http"):]+"/ocpp/"+id, cp.WithSubProtocols("ocpp1.6"))
 	t.Cleanup(client.Close)
 	return &rig{srv: srv, client: client, ctx: ctx}
 }

@@ -63,7 +63,7 @@ func TestDecodeErrorCode(t *testing.T) {
 	}
 	var typed req
 	typeErr := json.Unmarshal([]byte(`{"n":"x"}`), &typed)
-	var rootTypeErr error = json.Unmarshal([]byte(`[1]`), &typed)
+	rootTypeErr := json.Unmarshal([]byte(`[1]`), &typed)
 	syntaxErr := json.Unmarshal([]byte(`{`), &typed)
 	require.Error(t, typeErr)
 	require.Error(t, rootTypeErr)
@@ -247,13 +247,10 @@ func TestMetricsBridgeForwardsOptionalExtensionsOnlyWhenImplemented(t *testing.T
 	plain.SchemaSoftViolation("1.6", "a", "b", "c")
 }
 
-func startedConn(t *testing.T, sub string, mutate func(*Config), reg *HandlerRegistry, meta ...ConnMetadata) (*Conn, *transport.FakeWS) {
+func startedConn(t *testing.T, sub string, reg *HandlerRegistry, meta ...ConnMetadata) (*Conn, *transport.FakeWS) {
 	t.Helper()
 	f := transport.NewFakeWS(sub)
 	cfg := DefaultConfig()
-	if mutate != nil {
-		mutate(&cfg)
-	}
 	if reg == nil {
 		reg = NewHandlerRegistry()
 	}
@@ -280,7 +277,7 @@ func TestConnAccessors(t *testing.T) {
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			tc.meta.Owner = owner
-			c, _ := startedConn(t, "ocpp2.0.1", nil, nil, tc.meta)
+			c, _ := startedConn(t, "ocpp2.0.1", nil, tc.meta)
 			require.Equal(t, tc.wantIP, c.ClientIP())
 			require.Equal(t, tc.wantAddr, c.RemoteAddr())
 			require.Same(t, owner, c.Owner())
@@ -289,13 +286,13 @@ func TestConnAccessors(t *testing.T) {
 			require.Equal(t, ocppj.V201, c.Version())
 		})
 	}
-	c, _ := startedConn(t, "ocpp1.6", nil, nil)
+	c, _ := startedConn(t, "ocpp1.6", nil)
 	require.Nil(t, c.Owner())
 	require.Equal(t, ocppj.V16, c.Version())
 }
 
 func TestConnAttachmentSetUpdateGet(t *testing.T) {
-	c, _ := startedConn(t, "ocpp1.6", nil, nil)
+	c, _ := startedConn(t, "ocpp1.6", nil)
 	require.Nil(t, c.Attachment())
 	c.SetAttachment(1)
 	require.Equal(t, 1, c.Attachment())
@@ -316,7 +313,7 @@ func TestConnAttachmentSetUpdateGet(t *testing.T) {
 }
 
 func TestConnQuiesceUnquiesce(t *testing.T) {
-	c, _ := startedConn(t, "ocpp1.6", nil, nil)
+	c, _ := startedConn(t, "ocpp1.6", nil)
 	require.False(t, c.Draining())
 	c.Quiesce()
 	require.True(t, c.Draining())
@@ -359,7 +356,7 @@ func TestAfterReplyRunsAfterTheCallResultInOrderAndNeverAfterAnError(t *testing.
 		AfterReply(ctx, func(context.Context) { note("must-not-run") })
 		return nil, errors.New("handler failed")
 	})
-	_, f := startedConn(t, "ocpp1.6", nil, reg)
+	_, f := startedConn(t, "ocpp1.6", reg)
 	fake = f
 
 	f.Inject([]byte(`[2,"1","Heartbeat",{}]`))
@@ -396,7 +393,7 @@ func TestAfterReplyRefusedOutsideAHandlerAndAfterTheReply(t *testing.T) {
 		stash <- ctx
 		return []byte(`{}`), nil
 	})
-	_, f := startedConn(t, "ocpp1.6", nil, reg)
+	_, f := startedConn(t, "ocpp1.6", reg)
 	f.Inject([]byte(`[2,"1","Heartbeat",{}]`))
 	<-f.Sent()
 	require.False(t, AfterReply(<-stash, func(context.Context) { t.Error("must not run") }), "the reply was already sent")

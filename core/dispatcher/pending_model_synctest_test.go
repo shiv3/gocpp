@@ -132,7 +132,7 @@ func runPendingModel(t *testing.T, ops []byte) {
 				}
 			}
 		}
-		pick := func(i int, arg byte) *call {
+		pick := func(arg byte) *call {
 			l := live()
 			if len(l) == 0 {
 				return nil
@@ -220,7 +220,7 @@ func runPendingModel(t *testing.T, ops []byte) {
 				}
 				promote(time.Now())
 			case 2, 3: // CALLRESULT or CALLERROR; for a queued call it is an unknown id
-				if cl := pick(i, arg); cl != nil && !closed {
+				if cl := pick(arg); cl != nil && !closed {
 					if op == 2 {
 						f.Inject([]byte(`[3,"` + cl.id + `",{"currentTime":"2026-01-01T00:00:00Z"}]`))
 					} else {
@@ -254,7 +254,7 @@ func runPendingModel(t *testing.T, ops []byte) {
 				// cancelled call on the wire does to the slot (release it at
 				// once, or keep it until the answer or the timeout as OCPP-J
 				// 4.1.1 asks) is not what this model pins.
-				if cl := pick(i, arg); cl != nil && !(serialized && cl.sent) {
+				if cl := pick(arg); cl != nil && (!serialized || !cl.sent) {
 					cl.cancel()
 					cl.want = outCanceled
 					promote(time.Now())
