@@ -52,8 +52,8 @@ func FuzzValidatorInvariants(f *testing.F) {
 	}
 	f.Fuzz(func(t *testing.T, sel uint8, raw []byte) {
 		// Payloads reach the validators from ocppj.Parse, which only hands out
-		// well-formed JSON; trailing data after the first value is not
-		// rejected by the validators themselves.
+		// well-formed JSON (the validators also reject trailing data after
+		// the value, see TestValidatorRejectsTrailingBytes).
 		if !json.Valid(raw) {
 			return
 		}
