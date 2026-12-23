@@ -114,9 +114,12 @@ All notable changes to this project are documented here. The format is based on
 
 ### Fixed
 
+- `cp.Client.Run` no longer panics with a nil pointer dereference when `Close()` runs between the connect and the serve loop (for example from the `WithOnConnect` callback during shutdown); the serve loop uses the connection it just created instead of re-reading the client's current one.
 - Dependency bumps for published advisories: go-jose/v4 4.1.4 → 4.1.9 (GO-2026-6810, GO-2026-6812, GO-2026-6813) and golang.org/x/net → 0.64.0 (GO-2026-7052), in every module of the repository that carried an affected version. `core/ocppj/signing` parses with `ParseSignedJSON`, as `ParseSigned` is now deprecated; the package only ever documented and produced the Flattened JSON form, and a compact JWS passed directly to `VerifyPayload` or `UnwrapPayload` is now rejected.
+- Behaviour change of `schema.Validator`: `Validate`, `ValidateLenient` and `ValidateLenientWith` reject a payload with anything but whitespace after its JSON value (`{"a":1} x`, `{}{}`, `{}]`) with a decode error. They used to validate the first value and ignore the rest, so strict mode let invalid JSON from outbound raw payloads (`csms.CallRaw`, `gocpp-csms` `POST /command`) reach the wire inside a frame. Inbound frames are unaffected: `ocppj.Parse` only hands out complete JSON values.
 - Typed request/response decoding accepts integral numbers written with a fraction or exponent (`20000.0`, `2e4`) for integer fields, as JSON Schema's `integer` allows. EVerest's libocpp sends such values, and gocpp used to answer them with a TypeConstraintViolation.
 - `core/ocppj/signing`: `VerifyPayload` reads the `OCPPMessageTypeId` protected header only when it is an integer. A value such as `2.5` was truncated to 2 and passed a check for CALL; it now matches no expected type.
+- That integral-number retry decides integrality on the decimal digits instead of a float64 rounding: `1.0000000000000000001`, `0.99999999999999999999` and `1e-400` are no longer decoded into integer fields as 1, 1 and 0, and integral values between 2^53 and the int64 limit written with a fraction or exponent now decode exactly.
 - `csms.Server.ListenAndServe` now reads request headers for at most 10 seconds per connection (it used `http.ListenAndServe`, which has no timeout), so a peer that never finishes its HTTP request no longer holds a socket and goroutine forever.
 
 ## [0.4.0] - 2026-11-25

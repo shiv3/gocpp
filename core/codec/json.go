@@ -7,7 +7,6 @@ package codec
 import (
 	"encoding/json"
 	"errors"
-	"math"
 	"strconv"
 	"strings"
 )
@@ -39,6 +38,8 @@ func Unmarshal(data []byte, v any) error {
 
 // integralNumbers rewrites every number token (outside strings) that has a
 // fraction or exponent but an integral value within int64 range as an integer.
+// Integrality is decided on the decimal digits, not on a float64 rounding of
+// them: 1.0000000000000000001 and 1e-400 are not integers.
 func integralNumbers(b []byte) ([]byte, bool) {
 	out := make([]byte, 0, len(b))
 	changed := false
@@ -65,8 +66,8 @@ func integralNumbers(b []byte) ([]byte, bool) {
 			}
 			tok := string(b[i:j])
 			if strings.ContainsAny(tok, ".eE") {
-				if f, err := strconv.ParseFloat(tok, 64); err == nil && f == math.Trunc(f) && math.Abs(f) < 1<<53 {
-					out = append(out, strconv.FormatInt(int64(f), 10)...)
+				if n, ok := integralValue(tok); ok {
+					out = append(out, n...)
 					changed = true
 					i = j
 					continue
@@ -80,4 +81,55 @@ func integralNumbers(b []byte) ([]byte, bool) {
 		}
 	}
 	return out, changed
+}
+
+// integralValue returns the decimal integer written by the JSON number tok when
+// its exact value is an integer within int64 range.
+func integralValue(tok string) (string, bool) {
+	const maxExp = 1 << 20
+	neg := strings.HasPrefix(tok, "-")
+	if neg {
+		tok = tok[1:]
+	}
+	mant, exp := tok, 0
+	if k := strings.IndexAny(tok, "eE"); k >= 0 {
+		e, err := strconv.Atoi(strings.TrimPrefix(tok[k+1:], "+"))
+		if err != nil || e > maxExp || e < -maxExp {
+			// 0 times any power of ten is 0; anything else is far outside int64
+			// or not an integer (or a mantissa of a million digits, which is
+			// left alone).
+			if strings.Trim(strings.Replace(tok[:k], ".", "", 1), "0") != "" {
+				return "", false
+			}
+			return "0", true
+		}
+		mant, exp = tok[:k], e
+	}
+	digits := mant
+	if k := strings.IndexByte(mant, '.'); k >= 0 {
+		digits = mant[:k] + mant[k+1:]
+		exp -= len(mant) - k - 1
+	}
+	digits = strings.TrimLeft(digits, "0")
+	if digits == "" {
+		return "0", true
+	}
+	if exp < 0 {
+		if -exp > len(digits) || strings.Trim(digits[len(digits)+exp:], "0") != "" {
+			return "", false
+		}
+		digits = digits[:len(digits)+exp]
+	} else {
+		if len(digits)+exp > 19 {
+			return "", false
+		}
+		digits += strings.Repeat("0", exp)
+	}
+	if neg {
+		digits = "-" + digits
+	}
+	if _, err := strconv.ParseInt(digits, 10, 64); err != nil {
+		return "", false
+	}
+	return digits, true
 }
