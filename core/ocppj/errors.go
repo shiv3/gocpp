@@ -50,14 +50,15 @@ var (
 	ErrNotConnected     = errors.New("ocpp: not connected")
 	ErrAlreadyConnected = errors.New("ocpp: already connected")
 
-	ErrCallTimeout   = errors.New("ocpp: call timeout")
-	ErrCallCancelled = errors.New("ocpp: call cancelled")
+	ErrCallTimeout         = errors.New("ocpp: call timeout")
+	ErrCallCancelled       = errors.New("ocpp: call cancelled")
+	ErrQueueFull           = errors.New("ocpp: outbound queue full")
+	ErrConcurrentCallLimit = errors.New("ocpp: concurrent call limit exceeded")
+
 	// ErrDuplicateMessageID: an outbound CALL used the message id of a CALL that
 	// is still pending on the same connection (for example through
 	// ContextWithOutboundMessageID). The CALL is not sent.
-	ErrDuplicateMessageID  = errors.New("ocpp: duplicate message id of a pending call")
-	ErrQueueFull           = errors.New("ocpp: outbound queue full")
-	ErrConcurrentCallLimit = errors.New("ocpp: concurrent call limit exceeded")
+	ErrDuplicateMessageID = errors.New("ocpp: duplicate message id of a pending call")
 
 	ErrUnknownAction        = errors.New("ocpp: unknown action")
 	ErrHandlerNotRegistered = errors.New("ocpp: handler not registered")
