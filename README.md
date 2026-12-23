@@ -249,7 +249,7 @@ go install github.com/shiv3/gocpp/cmd/gocpp-csms@latest
 - `gocpp-validate --version 2.0.1 --action BootNotification msg.json` — validate a
   message against the official schema.
 - `gocpp-sim run -s scenario.yaml` — drive a simulated charge point through a YAML
-  scenario against a CSMS.
+  scenario against a CSMS; exits 1 when any step fails.
 - `gocpp-csms serve` — a standalone test CSMS for charge points to dial into: OCPP
   1.6, 2.0.1 and 2.1 on one port, optional TLS/mTLS and Basic Auth, schema-valid
   answers to every charge point action, transaction tracking, a generic command API
