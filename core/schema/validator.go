@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"io/fs"
 
 	"github.com/santhosh-tekuri/jsonschema/v6"
@@ -112,11 +113,28 @@ func collectSchemaStrings(doc any, in *interner) {
 // Validate checks raw JSON against the schema.
 func (v *Validator) Validate(raw []byte) error {
 	var inst any
-	if err := json.NewDecoder(bytes.NewReader(raw)).Decode(&inst); err != nil {
+	dec := json.NewDecoder(bytes.NewReader(raw))
+	dec.UseNumber()
+	if err := dec.Decode(&inst); err != nil {
+		return fmt.Errorf("decode instance: %w", err)
+	}
+	if err := requireEOF(dec); err != nil {
 		return fmt.Errorf("decode instance: %w", err)
 	}
 	if err := v.schema.Validate(inst); err != nil {
 		return newViolation(fmt.Errorf("schema %s: %w", v.name, err), err)
+	}
+	return nil
+}
+
+// errTrailingData reports bytes after the JSON value of a payload.
+var errTrailingData = errors.New("invalid character after top-level value")
+
+// requireEOF reports an error when dec has anything but whitespace left after
+// the value it decoded: a payload is exactly one JSON value.
+func requireEOF(dec *json.Decoder) error {
+	if _, err := dec.Token(); err != io.EOF {
+		return errTrailingData
 	}
 	return nil
 }
