@@ -186,8 +186,9 @@ Deployment and removing the rule stays a deliberate step.
 Metrics: `--prometheus URL` (the queries of docs/design/gateway.md 5.4 over
 `gocpp_gateway_upstream_requests_total` and `gocpp_gateway_upstream_seconds`, plus
 your `checks`) or, without Prometheus, `--scrape` (default: the `/metrics` of every
-gateway lease's admin address), where the controller differences the counters
-itself. Every decision is logged; `--kube-events Deployment/backend-canary` also
+gateway lease's metrics address, which a gateway publishes with
+`--advertise-metrics host:port` of its `--metrics` listener; the admin listener does
+not serve `/metrics`), where the controller differences the counters itself. Every decision is logged; `--kube-events Deployment/backend-canary` also
 posts a Kubernetes Event for each apply, advance, rollback, done and yield (holds
 are not events). Prefer driving `gocppctl route` from an existing
 progressive-delivery tool where you already run one.
