@@ -324,6 +324,24 @@ func TestBasicAuth(t *testing.T) {
 	}
 }
 
+// The Basic Auth username must be the charge point identity (2.0.1 Part 2
+// A00.FR.204, A00.FR.207); --basic-auth-any-username restores the old check of
+// the password only.
+func TestBasicAuthUsername(t *testing.T) {
+	file := filepath.Join(t.TempDir(), "basic")
+	if err := os.WriteFile(file, []byte("CP1:plain-pw\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	s := start(t, func(c *config.Config) { c.BasicAuthFile = file })
+	if _, err := s.dial("CP1", "ocpp1.6", nil, cp.WithBasicAuth("someone-else", "plain-pw")); err == nil || !strings.Contains(err.Error(), "401") {
+		t.Fatalf("wrong username: err %v, want a 401 refusal", err)
+	}
+	s.mustDial("CP1", "ocpp1.6", nil, cp.WithBasicAuth("CP1", "plain-pw"))
+
+	lax := start(t, func(c *config.Config) { c.BasicAuthFile = file; c.BasicAuthAnyUsername = true })
+	lax.mustDial("CP1", "ocpp1.6", nil, cp.WithBasicAuth("someone-else", "plain-pw"))
+}
+
 // pki is a throw-away CA with a server and a client certificate.
 type pki struct {
 	dir                 string

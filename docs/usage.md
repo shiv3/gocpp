@@ -178,6 +178,8 @@ is up to your handlers.
   `TLS()`, `Subprotocol()`.
 - Authenticators receive the parsed cpID: `Authenticate(r *http.Request, cpID string)`.
   For `auth.BasicAuth(verify)`, `verify(cpID, password)` is called with the path-parsed cpID.
+  `auth.BasicAuthStrict(verify)` also refuses a username other than that cpID, as
+  OCPP requires of a CSMS (2.0.1 Part 2 A00.FR.204, A00.FR.207); `auth.BasicAuth` does not check it.
 - `csms.CallRaw(ctx, conn, action, payloadJSON)` sends an untyped CSMS→CP operation
   (symmetric with `cp.CallRaw`); prefer the typed `csms.Call` for application code.
 

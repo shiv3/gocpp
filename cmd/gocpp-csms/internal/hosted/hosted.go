@@ -114,7 +114,7 @@ func (e *Extension) Setup(h *server.Hooks) error {
 		ids:        map[string]int{},
 	}
 	in.limit.Store(int64(e.limit))
-	in.auth = &authenticator{reg: reg, builtin: h.Authenticator(), static: static, mtls: h.Config.MTLSMatchCPID}
+	in.auth = &authenticator{reg: reg, builtin: h.Authenticator(), static: static, mtls: h.Config.MTLSMatchCPID, anyUsername: h.Config.BasicAuthAnyUsername}
 	e.inst = in
 
 	h.SetAuthenticator(in.auth)
@@ -264,10 +264,11 @@ func (in *Instance) WSURL(cpID string) string { return in.baseURL() + url.PathEs
 //     lists it, through the built-in authenticator; anything else is
 //     refused with 401. A registration wins over a static entry of the same id.
 type authenticator struct {
-	reg     *Registry
-	builtin auth.Authenticator
-	static  authn.Credentials
-	mtls    bool
+	reg         *Registry
+	builtin     auth.Authenticator
+	static      authn.Credentials
+	mtls        bool
+	anyUsername bool // --basic-auth-any-username
 }
 
 func (a *authenticator) Authenticate(r *http.Request, cpID string) (auth.Identity, error) {
@@ -276,7 +277,9 @@ func (a *authenticator) Authenticate(r *http.Request, cpID string) (auth.Identit
 	}
 	if _, ok := a.reg.Lookup(cpID); ok {
 		user, password, ok := r.BasicAuth()
-		if !ok || !a.reg.Verify(cpID, password) {
+		// The username must be the charge point identity (2.0.1 Part 2
+		// A00.FR.204, A00.FR.207), checked before the password hash.
+		if !ok || (!a.anyUsername && user != cpID) || !a.reg.Verify(cpID, password) {
 			return auth.Identity{}, auth.ErrUnauthorized
 		}
 		if a.mtls {

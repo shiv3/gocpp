@@ -8,6 +8,7 @@ All notable changes to this project are documented here. The format is based on
 
 ### Added
 
+- `auth.BasicAuthStrict`: `auth.BasicAuth` that also requires the Basic username to equal the charge point id (OCPP 2.0.1 Part 2 A00.FR.204, A00.FR.207). `auth.BasicAuth` is unchanged and still checks the password only.
 - `gocpp-csms serve --id-token-statuses` (`GOCPP_CSMS_ID_TOKEN_STATUSES`): a `token=status` list answered instead of `Accepted` in Authorize, 1.6 StartTransaction and 2.x TransactionEvent. Tokens match case-insensitively; a status a 1.6 connection does not define is answered `Invalid`. Default empty keeps every token `Accepted`.
 - CI job `test-32bit`: `go vet` and the test suite of the root module under `GOARCH=386`, and a `GOARCH=arm` build, so 32-bit overflows and 64-bit atomic alignment faults are caught.
 - Weekly `schema updates` workflow and `scripts/check-schema-updates.sh`: compares the vendored OCA schemas with the published ones (JSON-normalised) and, on a difference, fails and opens or updates an issue. It never commits. Needs the repository variables `V16_SCHEMA_URL`, `V201_SCHEMA_URL`, `V21_SCHEMA_URL`.
@@ -104,6 +105,7 @@ All notable changes to this project are documented here. The format is based on
 
 ### Changed
 
+- Behaviour change of the `gocpp-csms serve` binary: `--basic-auth-file` and hosted private mode refuse an HTTP Basic Auth username other than the charge point id with 401, as OCPP 2.0.1/2.1 Part 2 A00.FR.204 and A00.FR.207 (and OCPP-J 1.6 §6.2.2) require; it used to check the password only. `--basic-auth-any-username` (`GOCPP_CSMS_BASIC_AUTH_ANY_USERNAME`) restores the old behaviour.
 - Behaviour change of the native dispatcher: a data frame that is not valid JSON (for example a truncated `[2,"id","Heartbeat",{`) is now answered instead of only logged. A CALL whose message id can be read from the start of the frame (type 2, string id without escapes, 1 to 36 characters) gets FormationViolation (FormatViolation on 2.x) with that id; on OCPP 2.0.1 and 2.1 any other such frame gets `RpcFrameworkError` with message id `-1`, as OCPP 2.0.1 Part 4 §4.2.3 requires when the message id cannot be read. OCPP 1.6 without a readable CALL id, and any frame that starts as a CALLRESULT, CALLERROR, CALLRESULTERROR or SEND, stay unanswered. The description is fixed text and never quotes the frame. New `dispatcher.ErrorSourceCorruptFrame` lets an `ErrorCodeMapper` change or suppress the `-1` answer. `ParseErrorHook`, bad-frame counting and the `compat/ocppgo` drop-in (`OCPPGoErrorCodeMapper` suppresses both cases) are unchanged.
 - Behaviour change of the `gocpp-csms serve` binary: an action a charge point cannot send and the connection's OCPP version does not define at all is now answered `NotImplemented` instead of `NotSupported`; an action the version defines but charge points do not send (for example `Reset`) stays `NotSupported`.
 - Behaviour change of the `gocpp-csms serve` binary: DataTransfer from a charge point is answered `UnknownVendorId` instead of `Accepted` (no vendor is implemented). SignCertificate and the other accept-all answers are unchanged. The legacy fixture mode is unchanged.
