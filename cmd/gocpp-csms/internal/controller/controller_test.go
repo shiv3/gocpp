@@ -69,9 +69,10 @@ func start(t *testing.T, opts controller.Options) *env {
 	return &env{t: t, srv: s, ext: ext}
 }
 
-func (e *env) dial(id, proto string, register func(*cp.Client) error) *cp.Client {
+func (e *env) dial(id, proto string, register func(*cp.Client) error, opts ...cp.Option) *cp.Client {
 	e.t.Helper()
-	c := cp.NewClient(id, fmt.Sprintf("ws://%s/ocpp/%s", e.srv.OCPPAddr(), id), cp.WithSubProtocols(proto))
+	opts = append([]cp.Option{cp.WithSubProtocols(proto)}, opts...)
+	c := cp.NewClient(id, fmt.Sprintf("ws://%s/ocpp/%s", e.srv.OCPPAddr(), id), opts...)
 	if err := register(c); err != nil {
 		e.t.Fatal(err)
 	}
@@ -409,7 +410,10 @@ func TestBootPolicy(t *testing.T) {
 
 func TestFaults(t *testing.T) {
 	e := start(t, controller.Options{Faults: true})
-	c := e.dial("CP1", "ocpp1.6", fake16{recorder: &recorder{}}.register)
+	// The ignore rule leaves a CALL unanswered; the charge point may send its
+	// next CALL only once that one has timed out (OCPP-J 1.6 §4.1.1), so give
+	// it a short call timeout instead of the 30 s default.
+	c := e.dial("CP1", "ocpp1.6", fake16{recorder: &recorder{}}.register, cp.WithCallTimeout(time.Second))
 
 	if status, _ := e.http("PUT", "/faults", `{"rules":[{"kind":"duplicate","action":"Heartbeat"}]}`); status != 400 {
 		t.Errorf("duplicate rule = %d", status)
