@@ -78,10 +78,33 @@ func TestCallRemoteReturnsErrNotLocalWhenGlobalBindingMissing(t *testing.T) {
 func TestCallRemoteTimesOutWaitingForReply(t *testing.T) {
 	br := newFakeBroker()
 	r := newRouter(br, "A", newFakeRegistry(map[string]string{"CP_1": "B"}), WithRequestTimeout(10*time.Millisecond))
+	// Instance B is subscribed but never answers.
+	silent, subErr := br.Subscribe(context.Background(), r.requestChannel("B"))
+	if subErr != nil {
+		t.Fatal(subErr)
+	}
+	defer func() { _ = silent.Close() }()
 
 	_, err := r.CallRemote(context.Background(), "CP_1", "Reset", []byte(`{}`))
 	if !errors.Is(err, context.DeadlineExceeded) {
 		t.Fatalf("CallRemote error = %v, want context deadline exceeded", err)
+	}
+}
+
+// A request nobody received (the target instance is gone but its registry
+// binding has not expired yet) fails at once with ErrNotLocal instead of
+// waiting for the request timeout.
+func TestCallRemoteWithoutSubscriberReturnsErrNotLocalAtOnce(t *testing.T) {
+	br := newFakeBroker()
+	r := newRouter(br, "A", newFakeRegistry(map[string]string{"CP_1": "B"}), WithRequestTimeout(5*time.Second))
+
+	start := time.Now()
+	_, err := r.CallRemote(context.Background(), "CP_1", "Reset", []byte(`{}`))
+	if !errors.Is(err, storage.ErrNotLocal) {
+		t.Fatalf("CallRemote error = %v, want ErrNotLocal", err)
+	}
+	if d := time.Since(start); d > time.Second {
+		t.Fatalf("CallRemote took %v, want an immediate answer", d)
 	}
 }
 
@@ -99,9 +122,9 @@ func TestCallRemoteIgnoresMalformedReplyThenAcceptsValid(t *testing.T) {
 			t.Errorf("request envelope did not decode: %v", err)
 			return
 		}
-		_ = br.Publish(ctx, req.ReplyChannel, `{not-json`)
-		_ = br.Publish(ctx, req.ReplyChannel, `{"version":1,"id":"other","payload":"e30="}`)
-		_ = br.Publish(ctx, req.ReplyChannel, `{"version":1,"id":"req-1","payload":"eyJvayI6dHJ1ZX0="}`)
+		_, _ = br.Publish(ctx, req.ReplyChannel, `{not-json`)
+		_, _ = br.Publish(ctx, req.ReplyChannel, `{"version":1,"id":"other","payload":"e30="}`)
+		_, _ = br.Publish(ctx, req.ReplyChannel, `{"version":1,"id":"req-1","payload":"eyJvayI6dHJ1ZX0="}`)
 	}
 
 	resp, err := r.CallRemote(context.Background(), "CP_1", "StatusNotification", []byte(`{}`))
@@ -153,7 +176,7 @@ func TestServeRemoteIgnoresMalformedRequests(t *testing.T) {
 	}()
 	br.waitForSubscribers(t, instB.requestChannel("B"), 1)
 
-	if err := br.Publish(ctx, instB.requestChannel("B"), `{not-json`); err != nil {
+	if _, err := br.Publish(ctx, instB.requestChannel("B"), `{not-json`); err != nil {
 		t.Fatalf("publish malformed request: %v", err)
 	}
 
@@ -235,7 +258,9 @@ func newFakeBroker() *fakeBroker {
 	return &fakeBroker{subs: make(map[string][]*fakeSubscription)}
 }
 
-func (b *fakeBroker) Publish(ctx context.Context, channel, payload string) error {
+// Publish reports the subscribers of channel as receivers; an onPublish hook
+// stands in for a remote instance and counts as one receiver.
+func (b *fakeBroker) Publish(ctx context.Context, channel, payload string) (int64, error) {
 	b.mu.Lock()
 	b.published = append(b.published, publishedMessage{channel: channel, payload: payload})
 	subs := append([]*fakeSubscription(nil), b.subs[channel]...)
@@ -244,13 +269,15 @@ func (b *fakeBroker) Publish(ctx context.Context, channel, payload string) error
 
 	for _, sub := range subs {
 		if err := sub.send(ctx, &redis.Message{Channel: channel, Payload: payload}); err != nil {
-			return err
+			return 0, err
 		}
 	}
+	receivers := int64(len(subs))
 	if hook != nil {
 		hook(ctx, channel, payload)
+		receivers++
 	}
-	return nil
+	return receivers, nil
 }
 
 func (b *fakeBroker) Subscribe(_ context.Context, channel string) (subscription, error) {
