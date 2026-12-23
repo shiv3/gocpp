@@ -337,7 +337,7 @@ func redact(action string, payload json.RawMessage) json.RawMessage {
 
 // redactResult hides the credentials a CALLRESULT carries, by the action of
 // the CALL it answers: 1.6 GetConfiguration values of AuthorizationKey (the
-// charge point should not report it, OCPP-J 1.6 §5.1, but may) and 2.x
+// charge point should not report it, OCPP-J 1.6 §6.2.2, but may) and 2.x
 // GetVariables values of a secret variable (WriteOnly, 2.0.1 Part 2 B06).
 func redactResult(action string, payload json.RawMessage) json.RawMessage {
 	action, _ = strings.CutSuffix(action, "-Signed")
