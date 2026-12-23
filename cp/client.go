@@ -77,10 +77,14 @@ func NewClient(cpID, csmsURL string, opts ...Option) *Client {
 
 // Connect establishes a single connection (no auto-reconnect).
 func (c *Client) Connect(ctx context.Context) error {
-	return c.connect(ctx, false, true)
+	_, err := c.connect(ctx, false, true)
+	return err
 }
 
-func (c *Client) connect(ctx context.Context, reconnected, watch bool) error {
+// connect dials, starts and publishes a new connection and returns it. Callers
+// must use the returned connection rather than re-reading c.current(): Close
+// (also from the OnConnect callback) may already have cleared it.
+func (c *Client) connect(ctx context.Context, reconnected, watch bool) (*dispatcher.Conn, error) {
 	var dconn *dispatcher.Conn
 	opts := c.cfg.dialOptions()
 	opts.OnPingReceived = func(context.Context, []byte) bool {
@@ -96,11 +100,11 @@ func (c *Client) connect(ctx context.Context, reconnected, watch bool) error {
 	}
 	wsConn, resp, err := websocket.Dial(ctx, c.url, opts)
 	if err != nil {
-		return newHandshakeError(resp, err)
+		return nil, newHandshakeError(resp, err)
 	}
 	if wsConn.Subprotocol() == "" {
 		_ = wsConn.Close(websocket.StatusProtocolError, "no common subprotocol")
-		return ocppj.ErrVersionMismatch
+		return nil, ocppj.ErrVersionMismatch
 	}
 	ws := transport.NewCoderWSWithLimit(wsConn, c.cfg.dispatcher.MaxMessageSize)
 	dconn = dispatcher.NewConn(c.id, ws, c.cfg.dispatcher, c.reg)
@@ -110,7 +114,7 @@ func (c *Client) connect(ctx context.Context, reconnected, watch bool) error {
 	if watch {
 		go c.watchConn(dconn)
 	}
-	return nil
+	return dconn, nil
 }
 
 func (c *Client) startHeartbeat(dconn *dispatcher.Conn) {
@@ -289,10 +293,10 @@ func (c *Client) run(ctx context.Context, bo backoff.BackOff) error {
 }
 
 func (c *Client) connectAndServe(ctx context.Context, reconnected bool) (bool, error) {
-	if err := c.connect(ctx, reconnected, false); err != nil {
+	conn, err := c.connect(ctx, reconnected, false)
+	if err != nil {
 		return false, err
 	}
-	conn := c.current()
 	select {
 	case <-conn.Context().Done():
 		err := context.Cause(conn.Context())
