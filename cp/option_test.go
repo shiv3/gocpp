@@ -161,3 +161,17 @@ func TestQueueSizeOptions(t *testing.T) {
 	require.Equal(t, 4, def.cfg.dispatcher.InboundQueueSize)
 	require.Equal(t, 4, def.cfg.dispatcher.OutboundQueueSize)
 }
+
+// ocpp-go's client pings every 54 s; the compat preset keeps that although the
+// native default is 30 s.
+func TestOCPPGoCompatKeepsUpstreamPingInterval(t *testing.T) {
+	c := NewClient("CP_1", "ws://example.invalid", WithOCPPGoCompat())
+	require.Equal(t, 54*time.Second, c.cfg.dispatcher.PingInterval)
+	require.Equal(t, 60*time.Second, c.cfg.dispatcher.PongWait)
+	require.Equal(t, 60*time.Second, c.cfg.dispatcher.ReadTimeout)
+	c.Close()
+
+	n := NewClient("CP_1", "ws://example.invalid")
+	require.Equal(t, 30*time.Second, n.cfg.dispatcher.PingInterval)
+	n.Close()
+}

@@ -30,8 +30,9 @@ srv := csms.NewServer(
 ```
 
 `cp.WithOCPPGoCompat()` is the same preset for the charge-point client (simulators
-and test rigs written against ocpp-go), minus the keepalive part, which already
-matches.
+and test rigs written against ocpp-go); for the keepalive it only sets ocpp-go's
+client ping interval of 54 s (gocpp's default is 30 s), pong wait and read timeout
+already match.
 
 ## What the preset sets
 
