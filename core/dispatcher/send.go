@@ -207,41 +207,18 @@ func DoSend(ctx context.Context, c *Conn, action string, reqPayload []byte) (err
 	if c.version != ocppj.V21 {
 		return fmt.Errorf("%w: SEND requires OCPP 2.1, connection is %s", ocppj.ErrUnsupportedVersion, c.version)
 	}
-	start := time.Now()
-	c.cfg.Metrics.CallStarted(action, "outbound")
-	defer func() {
-		status := "ok"
-		if err != nil {
-			status = "error"
-		}
-		c.cfg.Metrics.CallCompleted(action, "outbound", time.Since(start), status)
-	}()
+	start := c.outboundStarted(action)
+	defer func() { c.outboundCompleted(action, start, err) }()
 
-	sendPayload, verr := c.pipe.ValidateOutbound(ctx, action, "request", reqPayload)
-	if verr != nil {
-		return verr
-	}
-	sendPayload, err = c.pipe.TransformOutbound(action, "request", sendPayload)
+	sendPayload, err := c.prepareOutbound(ctx, action, reqPayload)
 	if err != nil {
 		return err
 	}
 	msgID := ocppj.OutboundMessageID(ctx)
 	ocppj.NotifyMessageID(ctx, msgID)
-	var (
-		raw    []byte
-		encErr error
-	)
-	if c.cfg.Signer != nil {
-		signed, serr := c.cfg.Signer.SignPayload(action, ocppj.Send, sendPayload)
-		if serr != nil {
-			return fmt.Errorf("sign send: %w", serr)
-		}
-		raw, encErr = ocppj.EncodeSignedSend(msgID, action, signed)
-	} else {
-		raw, encErr = ocppj.EncodeSend(msgID, action, sendPayload)
-	}
-	if encErr != nil {
-		return fmt.Errorf("encode send: %w", encErr)
+	raw, err := c.encodeOutbound(ocppj.Send, msgID, action, sendPayload)
+	if err != nil {
+		return err
 	}
 	if sErr := c.send(ctx, raw); sErr != nil {
 		return fmt.Errorf("send: %w", sErr)
