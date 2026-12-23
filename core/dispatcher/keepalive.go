@@ -62,51 +62,85 @@ func (c *Conn) startReadWatchdog() {
 // startWebSocketPing sends a WebSocket ping every cfg.PingInterval (counted from
 // the end of the previous ping). A time.AfterFunc callback runs each ping, so a
 // goroutine exists only while a pong is awaited; a ping that gets no pong within
-// PongWait, or fails, cancels the connection.
+// PongWait, or fails, cancels the connection. SetPingInterval changes the
+// interval later.
 func (c *Conn) startWebSocketPing() {
-	interval := c.cfg.PingInterval
-	if interval <= 0 {
+	c.tmu.Lock()
+	defer c.tmu.Unlock()
+	c.pingEvery = c.cfg.PingInterval
+	if c.pingEvery <= 0 {
+		return
+	}
+	c.pingTimer = time.AfterFunc(c.pingEvery, c.pingOnce)
+}
+
+// SetPingInterval changes the WebSocket ping interval of a running connection;
+// d <= 0 stops sending pings (OCPP 2.0.1 Part 4 §8.4 and OCPP-J 1.6 §7:
+// WebSocketPingInterval is writable and 0 disables client pings). The next ping
+// is sent d after the call, or d after the pong of a ping in flight. A no-op
+// after teardown.
+func (c *Conn) SetPingInterval(d time.Duration) {
+	c.tmu.Lock()
+	defer c.tmu.Unlock()
+	if c.timersStopped || c.ctx.Err() != nil {
+		return
+	}
+	c.pingEvery = d
+	switch {
+	case d <= 0:
+		if c.pingTimer != nil {
+			c.pingTimer.Stop()
+		}
+	case c.pingTimer == nil:
+		c.pingTimer = time.AfterFunc(d, c.pingOnce)
+	case !c.pingInFlight:
+		c.pingTimer.Reset(d)
+	}
+}
+
+// pingOnce is the ping timer's callback.
+func (c *Conn) pingOnce() {
+	// Register as in flight so Close can wait for this callback.
+	if !c.enterBG() {
+		return
+	}
+	defer c.leaveBG()
+	c.tmu.Lock()
+	stopped := c.timersStopped || c.ctx.Err() != nil || c.pingEvery <= 0
+	if !stopped {
+		c.pingInFlight = true
+	}
+	c.tmu.Unlock()
+	if stopped {
 		return
 	}
 	pongWait := c.cfg.PongWait
 	if pongWait <= 0 {
 		pongWait = defaultPongWait
 	}
+
+	pctx, cancel := context.WithTimeout(c.ctx, pongWait)
+	pingStart := time.Now()
+	c.lastSent.Store(pingStart.UnixNano())
+	err := c.ws.Ping(pctx)
+	cancel()
+	c.tmu.Lock()
+	c.pingInFlight = false
+	c.tmu.Unlock()
+	if err != nil {
+		if c.ctx.Err() == nil {
+			c.cancel(fmt.Errorf("ping: %w", err))
+		}
+		return
+	}
+	if m, ok := c.cfg.Metrics.(connectionMetricsHook); ok {
+		m.PingLatency(string(c.version), time.Since(pingStart))
+	}
 	c.tmu.Lock()
 	defer c.tmu.Unlock()
-	c.pingTimer = time.AfterFunc(interval, func() {
-		// Register as in flight so Close can wait for this callback.
-		if !c.enterBG() {
-			return
-		}
-		defer c.leaveBG()
-		c.tmu.Lock()
-		stopped := c.timersStopped || c.ctx.Err() != nil
-		c.tmu.Unlock()
-		if stopped {
-			return
-		}
-
-		pctx, cancel := context.WithTimeout(c.ctx, pongWait)
-		pingStart := time.Now()
-		c.lastSent.Store(pingStart.UnixNano())
-		err := c.ws.Ping(pctx)
-		cancel()
-		if err != nil {
-			if c.ctx.Err() == nil {
-				c.cancel(fmt.Errorf("ping: %w", err))
-			}
-			return
-		}
-		if m, ok := c.cfg.Metrics.(connectionMetricsHook); ok {
-			m.PingLatency(string(c.version), time.Since(pingStart))
-		}
-		c.tmu.Lock()
-		defer c.tmu.Unlock()
-		if !c.timersStopped && c.ctx.Err() == nil {
-			c.pingTimer.Reset(interval)
-		}
-	})
+	if !c.timersStopped && c.ctx.Err() == nil && c.pingEvery > 0 {
+		c.pingTimer.Reset(c.pingEvery)
+	}
 }
 
 // stopTimers stops the keepalive timers. A ping callback already running ends

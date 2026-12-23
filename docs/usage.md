@@ -279,6 +279,10 @@ v16client.NewCSMS(conn).GetConfigurationAsync(ctx, req, func(resp v16msg.GetConf
   arrives). A missed pong tears the connection down so dead peers are detected. A value of
   0 disables the corresponding check.
 - `cp.WithHeartbeatInterval(d)` makes the charge point auto-send OCPP `Heartbeat` every `d`.
+  `client.SetHeartbeatInterval(d)` changes it at run time on the live connection and later
+  ones (apply the `interval` of an accepted BootNotificationResponse, OCPP 2.0.1 B01.FR.04;
+  0 stops it), `client.SetPingInterval(d)` does the same for the WebSocket ping (a written
+  `WebSocketPingInterval`, 0 disables client pings).
 - Outbound CALLs are serialized per connection by default: OCPP 1.6J §4.1.1 and 2.0.1
   Part 4 forbid sending a new CALL while one is outstanding. Calls wait in one bounded
   FIFO per connection (sync `Call` and `CallAsync` share it; replies to inbound requests

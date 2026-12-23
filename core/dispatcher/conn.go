@@ -115,6 +115,10 @@ type Conn struct {
 	timersStopped bool
 	wdTimer       *time.Timer
 	pingTimer     *time.Timer
+	// pingEvery is the current ping interval (cfg.PingInterval at start,
+	// SetPingInterval later); pingInFlight is set while a ping awaits its pong.
+	pingEvery    time.Duration
+	pingInFlight bool
 
 	cfg *Config
 	// pipe is the payload policy (validation, signing, error mapping) for this

@@ -8,6 +8,7 @@ All notable changes to this project are documented here. The format is based on
 
 ### Added
 
+- `cp.Client.SetHeartbeatInterval` and `cp.Client.SetPingInterval`: change the automatic Heartbeat interval and the WebSocket ping interval at run time, on the live connection and every later one; 0 stops either. A station applies the `interval` of an accepted BootNotificationResponse (OCPP 2.0.1 Part 2 B01.FR.04) or a written `WebSocketPingInterval` (OCPP 2.0.1 Part 4 §8.4, OCPP-J 1.6 §7) without rebuilding the client. New `dispatcher.Conn.SetPingInterval`. A client without a heartbeat interval still starts no heartbeat goroutine.
 - `gocpp-csms serve --id-token-statuses` (`GOCPP_CSMS_ID_TOKEN_STATUSES`): a `token=status` list answered instead of `Accepted` in Authorize, 1.6 StartTransaction and 2.x TransactionEvent. Tokens match case-insensitively; a status a 1.6 connection does not define is answered `Invalid`. Default empty keeps every token `Accepted`.
 - CI job `test-32bit`: `go vet` and the test suite of the root module under `GOARCH=386`, and a `GOARCH=arm` build, so 32-bit overflows and 64-bit atomic alignment faults are caught.
 - Weekly `schema updates` workflow and `scripts/check-schema-updates.sh`: compares the vendored OCA schemas with the published ones (JSON-normalised) and, on a difference, fails and opens or updates an issue. It never commits. Needs the repository variables `V16_SCHEMA_URL`, `V201_SCHEMA_URL`, `V21_SCHEMA_URL`.
