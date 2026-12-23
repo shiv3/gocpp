@@ -456,3 +456,19 @@ func TestTariffTotalCost(t *testing.T) {
 		{event("Ended", "d", "5000", true), `{"idTokenInfo":{"status":"Accepted"}}`},
 	})
 }
+
+// --id-token-groups and --id-token-evses combine in one 2.x idTokenInfo.
+func TestIDTokenGroupsWithEVSEs(t *testing.T) {
+	h := New(Options{
+		Txns:          txn.New(),
+		IDTokenGroups: map[string]string{"tag-a": "FAMILY"},
+		IDTokenEVSEs:  map[string][]int{"tag-a": {2}},
+	})
+	resp, err := h.Handle(context.Background(), Call{CPID: "CP1", Version: ocppj.V201, Action: "Authorize", Payload: json.RawMessage(`{"idToken":{"idToken":"TAG-A","type":"ISO14443"}}`)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := `{"idTokenInfo":{"evseId":[2],"groupIdToken":{"idToken":"FAMILY","type":"Central"},"status":"Accepted"}}`; string(resp) != want {
+		t.Fatalf("got %s, want %s", resp, want)
+	}
+}
