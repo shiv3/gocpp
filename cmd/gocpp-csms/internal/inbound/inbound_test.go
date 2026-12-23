@@ -262,3 +262,62 @@ func TestOverrideAndObserve(t *testing.T) {
 		t.Fatalf("observed %q", seen)
 	}
 }
+
+func TestTariffTotalCost(t *testing.T) {
+	reg, err := actions.Schemas()
+	if err != nil {
+		t.Fatal(err)
+	}
+	event := func(typ, id, meter string, token bool) string {
+		s := `{"eventType":"` + typ + `","timestamp":"2026-01-01T00:00:00Z","triggerReason":"Authorized","seqNo":0,"transactionInfo":{"transactionId":"` + id + `"}`
+		if meter != "" {
+			s += `,"meterValue":[{"timestamp":"2026-01-01T00:00:00Z","sampledValue":[{"value":` + meter + `}]}]`
+		}
+		if token {
+			s += `,"idToken":{"idToken":"T","type":"ISO14443"}`
+		}
+		return s + `}`
+	}
+	run := func(price *float64, steps [][2]string) []string {
+		t.Helper()
+		h := New(Options{Txns: txn.New(), TariffPerKWh: price})
+		var out []string
+		for _, st := range steps {
+			resp, err := h.Handle(context.Background(), Call{CPID: "CP1", Version: ocppj.V201, Action: "TransactionEvent", Payload: json.RawMessage(st[0])})
+			if err != nil {
+				t.Fatal(err)
+			}
+			val, _ := reg.Lookup("2.0.1", "TransactionEvent", "response")
+			if err := val.Validate(resp); err != nil {
+				t.Errorf("%s is not schema-valid: %v", resp, err)
+			}
+			if string(resp) != st[1] {
+				t.Errorf("price %v, %s: %s, want %s", price, st[0], resp, st[1])
+			}
+			out = append(out, string(resp))
+		}
+		return out
+	}
+	free, priced := 0.0, 0.3
+	// Free: 0.00 on Ended, even without meter values; nothing on Started/Updated.
+	run(&free, [][2]string{
+		{event("Started", "a", "", true), `{"idTokenInfo":{"status":"Accepted"}}`},
+		{event("Updated", "a", "", false), `{}`},
+		{event("Ended", "a", "", false), `{"totalCost":0.00}`},
+	})
+	// Priced: 12.345 kWh x 0.3 = 3.7035 -> 3.70.
+	run(&priced, [][2]string{
+		{event("Started", "b", "1000", false), `{}`},
+		{event("Ended", "b", "13345", true), `{"idTokenInfo":{"status":"Accepted"},"totalCost":3.70}`},
+	})
+	// Priced without both readings: the cost is not known, nothing is answered.
+	run(&priced, [][2]string{
+		{event("Started", "c", "", false), `{}`},
+		{event("Ended", "c", "5000", false), `{}`},
+	})
+	// No flag: unchanged answers.
+	run(nil, [][2]string{
+		{event("Started", "d", "0", false), `{}`},
+		{event("Ended", "d", "5000", true), `{"idTokenInfo":{"status":"Accepted"}}`},
+	})
+}

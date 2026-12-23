@@ -162,6 +162,9 @@ type Config struct {
 	// IDTokenStatuses maps an id token (lower-cased) to the authorization
 	// status answered for it; empty = every token Accepted.
 	IDTokenStatuses map[string]string
+	// TariffPerKWh, if set, is the price per kWh used for totalCost in the
+	// answer to a 2.x TransactionEvent Ended; nil = no totalCost.
+	TariffPerKWh *float64
 
 	// Record writes the NDJSON frame log on stdout.
 	Record bool
@@ -200,6 +203,7 @@ func Bind(b *Binder) *Config {
 	b.Int(&c.BootInterval, "boot-interval", 300, "heartbeat interval (seconds) sent in BootNotification answers")
 	b.String(&c.Schema, "schema", "strict", "schema validation of charge point messages: strict, tolerant, lenient or off")
 	b.Var(idTokenStatusesValue{&c.IDTokenStatuses}, "id-token-statuses", "", "comma-separated token=status pairs answered instead of Accepted in Authorize, StartTransaction and TransactionEvent, for example TAG-INV=Invalid,TAG-EXP=Expired (tokens match case-insensitively)")
+	b.Var(tariffValue{&c.TariffPerKWh}, "tariff-per-kwh", "", "price per kWh: answer 2.x TransactionEvent Ended with totalCost = energy x price (0 = free transactions, totalCost 0.00); empty = no totalCost")
 	b.Bool(&c.Record, "record", false, "write one NDJSON line per received charge point CALL on stdout")
 	b.Bool(&c.Announce, "announce", false, `write "E2E_CSMS_PORTS {\"ocpp\":N,\"http\":N}" as the first stdout line`)
 	return c

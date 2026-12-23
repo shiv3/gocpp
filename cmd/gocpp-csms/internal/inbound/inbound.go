@@ -68,6 +68,9 @@ type Options struct {
 	// status answered for it in Authorize, StartTransaction (1.6) and
 	// TransactionEvent (2.x). Tokens not listed are Accepted.
 	IDTokenStatuses map[string]string
+	// TariffPerKWh, if set, makes the answer to a 2.x TransactionEvent Ended
+	// carry totalCost (energy in kWh times this price, 0 = free).
+	TariffPerKWh *float64
 	// BootInterval is the interval of BootNotification answers (seconds).
 	BootInterval int
 	Logger       *slog.Logger
@@ -367,11 +370,40 @@ func (h *Handler) transactionEvent(call Call) (json.RawMessage, error) {
 			ev.Meter = &wh
 		}
 	}
-	h.opts.Txns.Apply(call.CPID, ev)
+	t := h.opts.Txns.Apply(call.CPID, ev)
+	resp := map[string]any{}
 	if req.IDToken != nil {
-		return marshal(map[string]any{"idTokenInfo": map[string]string{"status": h.idStatus(call, req.IDToken.IDToken)}})
+		resp["idTokenInfo"] = map[string]string{"status": h.idStatus(call, req.IDToken.IDToken)}
 	}
-	return json.RawMessage(`{}`), nil
+	if cost, ok := h.totalCost(req.EventType, t); ok {
+		resp["totalCost"] = cost
+	}
+	if len(resp) == 0 {
+		return json.RawMessage(`{}`), nil
+	}
+	return marshal(resp)
+}
+
+// totalCost is the final cost answered for an Ended transaction when
+// --tariff-per-kwh is set (2.0.1 I03.FR.02): 0.00 for a free tariff
+// (I03.FR.04), else the energy between the first and the last
+// Energy.Active.Import.Register reading times the price, rounded to two
+// decimals. Without both readings the cost is not known and nothing is
+// answered. The schema allows totalCost only once charging has ended, so
+// Started and Updated events get none.
+func (h *Handler) totalCost(eventType string, t txn.Transaction) (json.Number, bool) {
+	price := h.opts.TariffPerKWh
+	if price == nil || eventType != "Ended" {
+		return "", false
+	}
+	if *price == 0 {
+		return "0.00", true
+	}
+	if t.MeterStart == nil || t.MeterStop == nil || *t.MeterStop < *t.MeterStart {
+		return "", false
+	}
+	cost := (*t.MeterStop - *t.MeterStart) / 1000 * *price
+	return json.Number(strconv.FormatFloat(math.Round(cost*100)/100, 'f', 2, 64)), true
 }
 
 // authorize answers Authorize with the status configured for the token.

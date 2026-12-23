@@ -212,6 +212,7 @@ on the command line wins. An environment value that does not parse is a usage er
 | `--boot-interval` | `300` | `interval` of BootNotification answers |
 | `--schema` | `strict` | validation of charge point messages: `strict`, `tolerant`, `lenient`, `off` |
 | `--id-token-statuses` | empty | `token=status` list answered instead of `Accepted`, see "Answers to the charge point" |
+| `--tariff-per-kwh` | empty | price per kWh for `totalCost` in 2.x TransactionEvent `Ended` answers, see "Answers to the charge point" |
 | `--record` | `false` | NDJSON frame lines on stdout (format of the legacy mode) |
 | `--announce` | `false` | `E2E_CSMS_PORTS {"ocpp":N,"http":N}` as the first stdout line |
 
@@ -311,6 +312,29 @@ Transactions are tracked per charge point and connector:
   transaction with the charge point's `transactionInfo` (id, charging state, stopped
   reason, `seqNo`, EVSE and connector, energy register); the answer carries
   `idTokenInfo` `Accepted` when the event has an `idToken`, otherwise `{}`.
+
+#### `--tariff-per-kwh`
+
+A price per kWh (environment `GOCPP_CSMS_TARIFF_PER_KWH`), for example `0.25`, or `0` for
+free transactions. Default empty: no `totalCost` is answered, as before. When set, the
+answer to a 2.0.1 / 2.1 TransactionEvent `Ended` carries `totalCost` (2.0.1 I03.FR.02):
+
+- price `0`: `totalCost` `0.00` (2.0.1 I03.FR.04: a free transaction is 0.00, an
+  omitted totalCost does not mean free), with or without meter values;
+- any other price: the energy between the first and the last
+  `Energy.Active.Import.Register` reading the store has for the transaction (`meterStart`
+  and `meterStop` in `GET /transactions`) in kWh times the price, rounded to two decimals
+  and written with two decimals (`3.70`). Without both readings (or with a last reading
+  below the first) the cost is not known and `totalCost` is left out.
+
+`Started` and `Updated` answers get no `totalCost` (no running cost; the 2.0.1 schema
+allows the field only once charging has ended). 1.6 has no `totalCost`: 1.6 answers are
+unchanged. The value is in whatever currency the station is configured with
+(`Currency`); this CSMS does not set it. Start-up fails (exit 2) on a value that is not a
+finite number of at least 0.
+
+With it a client can check the CSMS side of 2.0.1 I03.FR.02 and I03.FR.04, and drive the
+station side of I03.FR.03 (display the total cost).
 
 ### Control API
 
