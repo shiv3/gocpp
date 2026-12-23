@@ -26,6 +26,7 @@ jobs:
           - {pkg: ./core/schema, name: FuzzValidatorInvariants}
           - {pkg: ./core/schema, name: FuzzTypedDecode}
           - {pkg: ./core/dispatcher, name: FuzzConnInbound}
+          - {pkg: ./core/codec, name: FuzzUnmarshalIntegral}
     steps:
       - uses: actions/checkout@v6
       - uses: actions/setup-go@v6
