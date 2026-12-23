@@ -191,7 +191,11 @@ type Event struct {
 }
 
 // Apply records a 2.x TransactionEvent. An Updated or Ended event for an
-// unknown transaction creates it (the CSMS may have restarted).
+// unknown transaction creates it (the CSMS may have restarted). An event for
+// a transaction among the kept ended ones (a retried Ended whose answer was
+// lost, 2.0.1 Part 2 E13, or an Updated delivered after the Ended) changes
+// nothing and returns the ended transaction; one the store evicted is created
+// again.
 func (s *Store) Apply(cpID string, ev Event) Transaction {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -201,6 +205,8 @@ func (s *Store) Apply(cpID string, ev Event) Transaction {
 	if e, ok := s.active[k]; ok {
 		t = e.t
 		s.touchLocked(e)
+	} else if ended, ok := s.endedLocked(k); ok {
+		return ended
 	} else {
 		s.seq++
 		t = &Transaction{
@@ -269,6 +275,21 @@ func (s *Store) endLocked(k key, t *Transaction, at time.Time, reason string) Tr
 		s.ended = slices.Delete(s.ended, 0, len(s.ended)-MaxEnded)
 	}
 	return *t
+}
+
+// endedLocked finds the most recent kept ended transaction of k. One the
+// store evicted (EvictedReason) does not count: the charge point never ended
+// it, so its next event brings it back.
+func (s *Store) endedLocked(k key) (Transaction, bool) {
+	for i := len(s.ended) - 1; i >= 0; i-- {
+		if s.ended[i].CPID == k.cp && s.ended[i].ID == k.id {
+			if s.ended[i].StoppedReason == EvictedReason {
+				return Transaction{}, false
+			}
+			return s.ended[i], true
+		}
+	}
+	return Transaction{}, false
 }
 
 // EndAll ends every active transaction of a charge point (for example after a

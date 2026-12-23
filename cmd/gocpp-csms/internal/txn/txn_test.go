@@ -103,3 +103,31 @@ func TestStart16ScalesWithActiveTransactions(t *testing.T) {
 		t.Fatalf("5000 Start16: %v with 20000 other active transactions, %v without (scan of every active transaction?)", loaded, base)
 	}
 }
+
+// A charge point retries a TransactionEvent whose answer it did not get
+// (2.0.1 Part 2 E13), and an offline queue may deliver an Updated after the
+// Ended. Neither creates the ended transaction again.
+func TestEventsAfterEndedDoNotRecreate(t *testing.T) {
+	s := New()
+	s.Apply("CP1", Event{Version: "2.0.1", EventType: "Started", TransactionID: "t1"})
+	first := s.Apply("CP1", Event{Version: "2.0.1", EventType: "Ended", TransactionID: "t1", StoppedReason: "Local"})
+	again := s.Apply("CP1", Event{Version: "2.0.1", EventType: "Ended", TransactionID: "t1", StoppedReason: "Local"})
+	late := s.Apply("CP1", Event{Version: "2.0.1", EventType: "Updated", TransactionID: "t1"})
+	if again.Seq != first.Seq || late.Seq != first.Seq || late.Active {
+		t.Fatalf("first %+v, again %+v, late %+v", first, again, late)
+	}
+	if got := s.List(Filter{}); len(got) != 1 || got[0].Active {
+		t.Fatalf("List = %+v", got)
+	}
+	// An evicted transaction comes back with its next event.
+	b := NewBounded(1)
+	b.Apply("CP1", Event{Version: "2.0.1", EventType: "Started", TransactionID: "x"})
+	b.Apply("CP1", Event{Version: "2.0.1", EventType: "Started", TransactionID: "y"})
+	if tx := b.Apply("CP1", Event{Version: "2.0.1", EventType: "Updated", TransactionID: "x"}); !tx.Active {
+		t.Fatalf("evicted x not recreated: %+v", tx)
+	}
+	// The same id on another charge point is another transaction.
+	if tx := s.Apply("CP2", Event{Version: "2.0.1", EventType: "Updated", TransactionID: "t1"}); !tx.Active || tx.CPID != "CP2" {
+		t.Fatalf("CP2 = %+v", tx)
+	}
+}
