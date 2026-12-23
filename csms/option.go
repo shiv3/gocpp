@@ -2,6 +2,7 @@ package csms
 
 import (
 	"context"
+	"github.com/shiv3/gocpp/internal/actionset"
 	"log/slog"
 	"net/http"
 	"net/netip"
@@ -96,7 +97,7 @@ type serverConfig struct {
 
 func defaultServerConfig() serverConfig {
 	return serverConfig{
-		dispatcher:      dispatcher.DefaultConfig(),
+		dispatcher:      defaultDispatcherConfig(),
 		subProtocols:    []string{"ocpp1.6"},
 		compressionMode: transport.CompressionNoContextTakeover,
 		ioReadBuffer:    defaultIOReadBuffer,
@@ -944,4 +945,13 @@ func WithTrustedProxies(prefixes ...netip.Prefix) Option {
 	return optionFunc(func(c *serverConfig) {
 		c.trustedProxies = append(append([]netip.Prefix(nil), c.trustedProxies...), prefixes...)
 	})
+}
+
+// defaultDispatcherConfig is dispatcher.DefaultConfig with the action set of
+// each OCPP version, so a defined action without a handler is answered
+// NotSupported and an unknown one NotImplemented.
+func defaultDispatcherConfig() dispatcher.Config {
+	d := dispatcher.DefaultConfig()
+	d.KnownAction = actionset.Known
+	return d
 }

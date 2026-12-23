@@ -114,6 +114,11 @@ All notable changes to this project are documented here. The format is based on
 
 ### Fixed
 
+- An inbound CALL of an action the connection's OCPP version defines, but with no
+  registered handler, is answered `NotSupported` ("recognized but not
+  supported") instead of `NotImplemented`, which stays for unknown actions
+  (OCPP-J 1.6 §4.2.3, OCPP 2.0.1 Part 4 §4.3 Table 8). New
+  `dispatcher.Config.KnownAction`; `csms.NewServer` and `cp.NewClient` set it.
 - `cp.Client.Run` no longer panics with a nil pointer dereference when `Close()` runs between the connect and the serve loop (for example from the `WithOnConnect` callback during shutdown); the serve loop uses the connection it just created instead of re-reading the client's current one.
 - Dependency bumps for published advisories: go-jose/v4 4.1.4 → 4.1.9 (GO-2026-6810, GO-2026-6812, GO-2026-6813) and golang.org/x/net → 0.64.0 (GO-2026-7052), in every module of the repository that carried an affected version. `core/ocppj/signing` parses with `ParseSignedJSON`, as `ParseSigned` is now deprecated; the package only ever documented and produced the Flattened JSON form, and a compact JWS passed directly to `VerifyPayload` or `UnwrapPayload` is now rejected.
 - Behaviour change of `schema.Validator`: `Validate`, `ValidateLenient` and `ValidateLenientWith` reject a payload with anything but whitespace after its JSON value (`{"a":1} x`, `{}{}`, `{}]`) with a decode error. They used to validate the first value and ignore the rest, so strict mode let invalid JSON from outbound raw payloads (`csms.CallRaw`, `gocpp-csms` `POST /command`) reach the wire inside a frame. Inbound frames are unaffected: `ocppj.Parse` only hands out complete JSON values.

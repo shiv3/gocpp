@@ -11,7 +11,8 @@ import (
 // codes (and silences) of upstream ocpp-go v0.19.0, for staged migrations where
 // chargers in the field have been tuned against it:
 //
-//   - unknown action: NotSupported (gocpp: NotImplemented);
+//   - action without a handler: NotSupported (gocpp: NotSupported when
+//     Config.KnownAction recognises it, NotImplemented otherwise);
 //   - missing required property, empty required array: OccurrenceConstraintViolation,
 //     spelled that way on OCPP 1.6 too (the 1.6 wire spelling has one "r");
 //   - length / range violations: PropertyConstraintViolation;

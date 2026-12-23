@@ -65,7 +65,7 @@ row by row except where stated.
 | 3b | Space-separated timestamps, numbers as strings, other near-miss primitives | lenient repairs them (soft `format` / `type`); strict rejects | rejected (FormationViolation) | rejected (FormationViolation) | RFC 3339 / schema types |
 | 4 | Unknown enum value | PropertyConstraintViolation | GenericError (see 7) | GenericError | 1.6 §4.2.3 |
 | 5 | Enum value differing only in case, `maxLength`/range overshoot, extra properties | lenient: accepted (soft); strict: rejected | rejected (enum case: GenericError, maxLength / range: PropertyConstraintViolation); unknown properties accepted | rejected | schema |
-| 6 | Unknown action | `NotImplemented` | `NotSupported` | `NotSupported` | NotImplemented = action not known; NotSupported = known but not supported |
+| 6 | Action without a handler | `NotSupported` when the connection's OCPP version defines the action, `NotImplemented` otherwise | `NotSupported` | `NotSupported` | NotImplemented = action not known; NotSupported = known but not supported |
 | 7 | Missing required property | `OccurenceConstraintViolation` on 1.6 (the spec's spelling), `OccurrenceConstraintViolation` on 2.x | `OccurrenceConstraintViolation` also on 1.6 | `OccurrenceConstraintViolation` on both | 1.6 §4.2.3 spells it with one `r` |
 | 8 | Length or range violation | PropertyConstraintViolation | PropertyConstraintViolation | PropertyConstraintViolation | |
 | 9 | Wrong JSON type of a property, bad date-time, payload not an object | TypeConstraintViolation / PropertyConstraintViolation / FormationViolation by keyword | FormationViolation (FormatViolation on 2.x) | FormationViolation | 1.6 §4.2.3 |
