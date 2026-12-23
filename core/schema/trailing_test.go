@@ -8,7 +8,7 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// A payload is one JSON value (OCPP-J 1.6 §4.1.1, 2.0.1 Part 4 §4.1: the message
+// A payload is one JSON value (OCPP-J 1.6 §4.1.2, 2.0.1 Part 4 §4.1.2: the message
 // is valid JSON). Bytes after that value must be rejected in strict and lenient
 // mode, also when they are themselves valid JSON.
 func TestValidatorRejectsTrailingBytes(t *testing.T) {
