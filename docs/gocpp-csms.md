@@ -210,6 +210,7 @@ on the command line wins. An environment value that does not parse is a usage er
 | `--drain-timeout` | `30s` | on SIGTERM, time to close charge point connections |
 | `--command-timeout` | `30s` | timeout of a CSMS-initiated command |
 | `--boot-interval` | `300` | `interval` of BootNotification answers |
+| `--max-active-transactions` | `100000` | active transactions kept over all charge points (0 = unlimited); beyond it the least recently updated one is ended with `stoppedReason` `Evicted` |
 | `--schema` | `strict` | validation of charge point messages: `strict`, `tolerant`, `lenient`, `off` |
 | `--id-token-statuses` | empty | `token=status` list answered instead of `Accepted`, see "Answers to the charge point" |
 | `--id-token-groups` | empty | `token=group` list answered as `parentIdTag` / `groupIdToken`, see "Answers to the charge point" |
@@ -364,8 +365,8 @@ charge point answered with a CALLERROR).
   200 `{"ok":false,"error":..,"errorCode":..}` for a CALLERROR, or `ok:false` without
   `errorCode` for a timeout or a dropped connection.
 - `GET /connections` - `[{"cpId","version","subprotocol","remoteAddr"}]`.
-- `GET /transactions[?cpId=X][&active=true]` - the transaction store (active ones and
-  the last 1000 ended ones), ordered by creation.
+- `GET /transactions[?cpId=X][&active=true]` - the transaction store (active ones, at
+  most `--max-active-transactions`, and the last 1000 ended ones), ordered by creation.
 
 ### Shutdown
 

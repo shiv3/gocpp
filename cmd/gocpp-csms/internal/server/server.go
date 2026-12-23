@@ -83,7 +83,7 @@ func New(cfg *config.Config, logger *slog.Logger, stdout io.Writer, exts ...Exte
 	promReg := prometheus.NewRegistry()
 	promReg.MustRegister(collectors.NewGoCollector(), collectors.NewProcessCollector(collectors.ProcessCollectorOpts{}))
 
-	txns := txn.New()
+	txns := txn.NewBounded(cfg.MaxActiveTransactions)
 	var rec *recorder.Recorder
 	if cfg.Record {
 		rec = s.rec

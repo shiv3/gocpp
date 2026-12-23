@@ -6,6 +6,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/shiv3/gocpp/cmd/gocpp-csms/internal/txn"
 )
 
 func parse(t *testing.T, env map[string]string, args ...string) (*Config, error) {
@@ -129,5 +131,22 @@ func TestIDTokenGroups(t *testing.T) {
 	}
 	if _, err := parse(t, nil, "--id-token-groups", "T="+strings.Repeat("g", 36)); err != nil {
 		t.Errorf("36 characters: %v", err)
+	}
+}
+
+func TestMaxActiveTransactions(t *testing.T) {
+	c, err := parse(t, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if c.MaxActiveTransactions != txn.DefaultMaxActive {
+		t.Fatalf("default %d", c.MaxActiveTransactions)
+	}
+	c, err = parse(t, map[string]string{"GOCPP_CSMS_MAX_ACTIVE_TRANSACTIONS": "0"})
+	if err != nil || c.MaxActiveTransactions != 0 {
+		t.Fatalf("env: %v %d", err, c.MaxActiveTransactions)
+	}
+	if _, err := parse(t, nil, "--max-active-transactions", "-1"); err == nil {
+		t.Fatal("negative accepted")
 	}
 }

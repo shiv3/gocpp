@@ -123,6 +123,7 @@ All notable changes to this project are documented here. The format is based on
 - Typed request/response decoding accepts integral numbers written with a fraction or exponent (`20000.0`, `2e4`) for integer fields, as JSON Schema's `integer` allows. EVerest's libocpp sends such values, and gocpp used to answer them with a TypeConstraintViolation.
 - That integral-number retry decides integrality on the decimal digits instead of a float64 rounding: `1.0000000000000000001`, `0.99999999999999999999` and `1e-400` are no longer decoded into integer fields as 1, 1 and 0, and integral values between 2^53 and the int64 limit written with a fraction or exponent now decode exactly.
 - `csms.Server.ListenAndServe` now reads request headers for at most 10 seconds per connection (it used `http.ListenAndServe`, which has no timeout), so a peer that never finishes its HTTP request no longer holds a socket and goroutine forever.
+- `gocpp-csms serve`: the transaction store kept every active transaction for ever (a charge point that never sends StopTransaction or `Ended`, or sends events with fresh transaction ids, grew it without bound) and scanned all of them on every 1.6 StartTransaction. New `--max-active-transactions` (`GOCPP_CSMS_MAX_ACTIVE_TRANSACTIONS`, default 100000, 0 = unlimited): beyond it the least recently updated active transaction is ended with `stoppedReason` `Evicted` and kept among the ended ones. StartTransaction now finds the transaction to replace through a per-connector index.
 
 ## [0.4.0] - 2026-11-25
 
