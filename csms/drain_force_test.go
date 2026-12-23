@@ -20,7 +20,9 @@ func TestDrain_BusySessionIsForceClosedAfterIdleGrace(t *testing.T) {
 	srv, ts := newDrainServer(t)
 	cps := connectAll(ctx, t, srv, ts.URL, 2)
 	stuck := cps[0]
-	stuck.delay.Store(int64(time.Hour)) // never answers within the test
+	// Swap the charger's answering for one that never replies: its read loop
+	// still records how the socket ends, but no goroutine outlives the test.
+	stuck.silent.Store(true)
 
 	conn, ok := srv.Get(stuck.id)
 	require.True(t, ok)

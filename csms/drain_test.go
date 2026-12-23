@@ -32,6 +32,7 @@ type drainCP struct {
 	id       string
 	c        *websocket.Conn
 	delay    atomic.Int64 // ns before a CALL is answered
+	silent   atomic.Bool  // never answer a CALL
 	received atomic.Int32
 	closedAt atomic.Int64 // unix nano
 	code     atomic.Int32
@@ -60,6 +61,9 @@ func dialDrainCP(ctx context.Context, t testing.TB, base, id string) *drainCP {
 				continue
 			}
 			cp.received.Add(1)
+			if cp.silent.Load() {
+				continue
+			}
 			var msgID string
 			_ = json.Unmarshal(frame[1], &msgID)
 			d := time.Duration(cp.delay.Load())
