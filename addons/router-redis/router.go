@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/redis/go-redis/v9"
@@ -151,6 +152,16 @@ func (r *router) ServeRemote(ctx context.Context, handler storage.RemoteHandler)
 	}
 	defer func() { _ = sub.Close() }()
 
+	// One goroutine per request, at most maxConcurrent at once; return only
+	// after the running ones finished.
+	maxConcurrent := r.config.maxConcurrent
+	if maxConcurrent < 1 {
+		maxConcurrent = defaultMaxConcurrent
+	}
+	sem := make(chan struct{}, maxConcurrent)
+	var inflight sync.WaitGroup
+	defer inflight.Wait()
+
 	for {
 		select {
 		case <-ctx.Done():
@@ -168,7 +179,19 @@ func (r *router) ServeRemote(ctx context.Context, handler storage.RemoteHandler)
 			if !ok {
 				continue
 			}
-			go r.serveRequest(ctx, handler, req)
+			select {
+			case sem <- struct{}{}:
+			case <-ctx.Done():
+				return ctx.Err()
+			}
+			inflight.Add(1)
+			go func() {
+				defer func() {
+					<-sem
+					inflight.Done()
+				}()
+				r.serveRequest(ctx, handler, req)
+			}()
 		}
 	}
 }

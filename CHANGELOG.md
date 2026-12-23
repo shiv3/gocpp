@@ -10,6 +10,7 @@ All notable changes to this project are documented here. The format is based on
 
 - `gocpp-csms serve --id-token-statuses` (`GOCPP_CSMS_ID_TOKEN_STATUSES`): a `token=status` list answered instead of `Accepted` in Authorize, 1.6 StartTransaction and 2.x TransactionEvent. Tokens match case-insensitively; a status a 1.6 connection does not define is answered `Invalid`. Default empty keeps every token `Accepted`.
 - CI job `test-32bit`: `go vet` and the test suite of the root module under `GOARCH=386`, and a `GOARCH=arm` build, so 32-bit overflows and 64-bit atomic alignment faults are caught.
+- `addons/router-redis`: `WithMaxConcurrentRequests` (default 256) bounds the remote requests `ServeRemote` runs at once; it used to start an unbounded goroutine per request. `ServeRemote` now returns only after the running requests finished.
 - Weekly `schema updates` workflow and `scripts/check-schema-updates.sh`: compares the vendored OCA schemas with the published ones (JSON-normalised) and, on a difference, fails and opens or updates an issue. It never commits. Needs the repository variables `V16_SCHEMA_URL`, `V201_SCHEMA_URL`, `V21_SCHEMA_URL`.
 - `docs/adr`: architecture decision records with a template and six records of existing decisions (one reader goroutine per connection, message-id correlation, schemas to codegen, schema validation modes, drop-in defaults follow upstream, gateway split).
 
