@@ -8,6 +8,7 @@ All notable changes to this project are documented here. The format is based on
 
 ### Added
 
+- Upgrade refusals: `auth.ErrUnknownStation` makes the server answer HTTP 404 (OCPP-J 1.6 §3.2, OCPP 2.0.1 Part 4 §3.2: an unrecognised charging station identifier SHOULD get 404) and `auth.ErrForbidden` 403, also when wrapped and in the processing tier of a gateway; any other authenticator error stays 401. A 401 from `auth.BasicAuth` now carries `WWW-Authenticate: Basic realm="OCPP", charset="UTF-8"` (RFC 7235 §3.1), so HTTP clients that send credentials only after a challenge can authenticate. New `auth.HTTPStatus` and `auth.Challenger`.
 - `gocpp-csms serve --id-token-statuses` (`GOCPP_CSMS_ID_TOKEN_STATUSES`): a `token=status` list answered instead of `Accepted` in Authorize, 1.6 StartTransaction and 2.x TransactionEvent. Tokens match case-insensitively; a status a 1.6 connection does not define is answered `Invalid`. Default empty keeps every token `Accepted`.
 - CI job `test-32bit`: `go vet` and the test suite of the root module under `GOARCH=386`, and a `GOARCH=arm` build, so 32-bit overflows and 64-bit atomic alignment faults are caught.
 - Weekly `schema updates` workflow and `scripts/check-schema-updates.sh`: compares the vendored OCA schemas with the published ones (JSON-normalised) and, on a difference, fails and opens or updates an issue. It never commits. Needs the repository variables `V16_SCHEMA_URL`, `V201_SCHEMA_URL`, `V21_SCHEMA_URL`.
