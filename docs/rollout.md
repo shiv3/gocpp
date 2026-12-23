@@ -201,9 +201,12 @@ previous stage. A different plan file, or `--fresh`, starts from stage 0; a stor
 finished run (done, rolled back, yielded) is reported as finished until `--fresh`.
 While gateways have not yet reported the new revision the gates and the guard are
 evaluated as usual; if some are still behind after `converge_timeout` (default
-30 s) the controller rolls back. A crash in the instant between writing a stage and
-storing the state makes the resumed controller yield (the revision is not the one it
-expects): check the policy and restart with `--fresh`.
+30 s) the controller rolls back. The revision from before the rollout is stored
+before the first stage is written, so a crash between that write and the state write
+after it resumes with the first stage applied (or yields if the stored policy is not
+that stage). A crash in the same instant of a later stage makes the resumed
+controller yield (the revision is not the one it expects): check the policy and
+restart with `--fresh`.
 
 ## Checklists
 
