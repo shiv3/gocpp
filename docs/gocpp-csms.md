@@ -212,6 +212,7 @@ on the command line wins. An environment value that does not parse is a usage er
 | `--boot-interval` | `300` | `interval` of BootNotification answers |
 | `--schema` | `strict` | validation of charge point messages: `strict`, `tolerant`, `lenient`, `off` |
 | `--id-token-statuses` | empty | `token=status` list answered instead of `Accepted`, see "Answers to the charge point" |
+| `--id-token-groups` | empty | `token=group` list answered as `parentIdTag` / `groupIdToken`, see "Answers to the charge point" |
 | `--record` | `false` | NDJSON frame lines on stdout (format of the legacy mode) |
 | `--announce` | `false` | `E2E_CSMS_PORTS {"ocpp":N,"http":N}` as the first stdout line |
 
@@ -299,6 +300,30 @@ conf MUST contain the id and the status) and the transaction stays in the store 
 usual. It is the station that stops it (1.6 3.5.4, `StopTransactionOnInvalidId`), and
 its StopTransaction then pairs with the stored transaction. A 2.x TransactionEvent with
 a refused token is likewise recorded as the event it is.
+
+#### `--id-token-groups`
+
+A comma-separated list `token=group` (environment `GOCPP_CSMS_ID_TOKEN_GROUPS`), for
+example `TAG-A=FAMILY,TAG-B=FAMILY`. Default empty: no group is answered, as before.
+A listed token gets its group wherever an `idTagInfo` or `idTokenInfo` is answered for it
+(the same three places as `--id-token-statuses`):
+
+- 1.6: `idTagInfo.parentIdTag` (1.6 3.10 Parent idTag),
+- 2.x: `idTokenInfo.groupIdToken` = `{"idToken":"<group>","type":"Central"}` (type
+  `Central` as 2.0.1 C09.FR.13 recommends).
+
+The status is still `Accepted` or the one `--id-token-statuses` lists for the token, so a
+group can be combined with a refusal (2.0.1 C09.FR.11: a token of the same group that is
+not `Accepted` must not stop the transaction). Tokens match case-insensitively, as in
+`--id-token-statuses`; the group is answered as written. A group is 1 to 36 characters
+(2.0.1 IdTokenType.idToken); on a 1.6 connection a group longer than 20 characters (the
+1.6 IdToken length) is left out so the answer stays schema-valid. Start-up fails (exit 2)
+on an entry without `=`, an empty entry, token or group, a longer group, or a token
+listed twice.
+
+With it a client can check the CSMS side of 2.0.1 C01.FR.06, C09.FR.02, C09.FR.09 and
+C09.FR.12 (the answer carries the token's group) and drive the station side of C09 and of
+1.6 3.10 (stop a transaction with another token of the same group).
 
 Transactions are tracked per charge point and connector:
 

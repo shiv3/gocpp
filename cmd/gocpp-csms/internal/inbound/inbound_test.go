@@ -262,3 +262,59 @@ func TestOverrideAndObserve(t *testing.T) {
 		t.Fatalf("observed %q", seen)
 	}
 }
+
+func TestIDTokenGroups(t *testing.T) {
+	reg, err := actions.Schemas()
+	if err != nil {
+		t.Fatal(err)
+	}
+	long := "GROUP-LONGER-THAN-TWENTY"
+	h := New(Options{
+		Txns:            txn.New(),
+		IDTokenStatuses: map[string]string{"tag-b": "Blocked"},
+		IDTokenGroups:   map[string]string{"tag-a": "FAMILY", "tag-b": "FAMILY", "tag-long": long},
+	})
+	answer := func(v ocppj.Version, action, payload string) string {
+		t.Helper()
+		resp, err := h.Handle(context.Background(), Call{CPID: "CP1", Version: v, Action: action, Payload: json.RawMessage(payload)})
+		if err != nil {
+			t.Fatal(err)
+		}
+		val, _ := reg.Lookup(string(v), action, "response")
+		if err := val.Validate(resp); err != nil {
+			t.Errorf("%s %s: %s is not schema-valid: %v", v, action, resp, err)
+		}
+		return string(resp)
+	}
+	// 1.6: parentIdTag in Authorize and StartTransaction, with the status of the token.
+	for _, c := range []struct{ tag, want string }{
+		{"Tag-A", `{"idTagInfo":{"parentIdTag":"FAMILY","status":"Accepted"}}`},
+		{"TAG-B", `{"idTagInfo":{"parentIdTag":"FAMILY","status":"Blocked"}}`},
+		{"TAG-LONG", `{"idTagInfo":{"status":"Accepted"}}`},
+		{"OTHER", `{"idTagInfo":{"status":"Accepted"}}`},
+	} {
+		if got := answer(ocppj.V16, "Authorize", `{"idTag":"`+c.tag+`"}`); got != c.want {
+			t.Errorf("1.6 Authorize %s: %s", c.tag, got)
+		}
+	}
+	if got := answer(ocppj.V16, "StartTransaction", `{"connectorId":1,"idTag":"tag-a","meterStart":0,"timestamp":"2026-01-01T00:00:00Z"}`); got != `{"idTagInfo":{"parentIdTag":"FAMILY","status":"Accepted"},"transactionId":1}` {
+		t.Errorf("1.6 StartTransaction: %s", got)
+	}
+	// 2.x: groupIdToken of type Central in Authorize and TransactionEvent.
+	for _, v := range []ocppj.Version{ocppj.V201, ocppj.V21} {
+		for _, c := range []struct{ tag, want string }{
+			{"tag-A", `{"idTokenInfo":{"groupIdToken":{"idToken":"FAMILY","type":"Central"},"status":"Accepted"}}`},
+			{"TAG-B", `{"idTokenInfo":{"groupIdToken":{"idToken":"FAMILY","type":"Central"},"status":"Blocked"}}`},
+			{"TAG-LONG", `{"idTokenInfo":{"groupIdToken":{"idToken":"` + long + `","type":"Central"},"status":"Accepted"}}`},
+			{"OTHER", `{"idTokenInfo":{"status":"Accepted"}}`},
+		} {
+			if got := answer(v, "Authorize", `{"idToken":{"idToken":"`+c.tag+`","type":"ISO14443"}}`); got != c.want {
+				t.Errorf("%s Authorize %s: %s", v, c.tag, got)
+			}
+			ev := `{"eventType":"Started","timestamp":"2026-01-01T00:00:00Z","triggerReason":"Authorized","seqNo":0,"transactionInfo":{"transactionId":"t-` + c.tag + `"},"idToken":{"idToken":"` + c.tag + `","type":"ISO14443"}}`
+			if got := answer(v, "TransactionEvent", ev); got != c.want {
+				t.Errorf("%s TransactionEvent %s: %s", v, c.tag, got)
+			}
+		}
+	}
+}
