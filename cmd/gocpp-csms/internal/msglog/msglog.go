@@ -91,6 +91,9 @@ func (l *Log) Observe(ev observability.FrameEvent) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	l.correlate(&e)
+	if e.Type == "CALLRESULT" && len(e.Payload) > 0 {
+		e.Payload = redactResult(e.Action, e.Payload)
+	}
 	l.seq++
 	e.Seq = l.seq
 	if e.Time.IsZero() {
@@ -231,44 +234,154 @@ func compact(b json.RawMessage) json.RawMessage {
 // Redacted replaces a secret value in a logged payload.
 const Redacted = "***"
 
-// redact hides the credentials a CSMS sends to a charge point: the 1.6
-// AuthorizationKey configuration key (ChangeConfiguration) and the 2.x
-// BasicAuthPassword variable (SetVariables). Other payloads are unchanged.
+// secretVariables are the 2.x device model variables whose value is a
+// credential: SecurityCtrlr.BasicAuthPassword (2.0.1 Part 2 A00.FR.205,
+// WriteOnly) and the NetworkConfiguration secrets of 2.1 (Part 2 §2.1.8:
+// BasicAuthPassword, VpnPassword, VpnKey, ApnPassword, SimPin). They are
+// matched by variable name in any component.
+var secretVariables = []string{"BasicAuthPassword", "VpnPassword", "VpnKey", "ApnPassword", "SimPin"}
+
+func isSecretVariable(v any) bool {
+	vm, _ := v.(map[string]any)
+	name, _ := vm["name"].(string)
+	for _, s := range secretVariables {
+		if strings.EqualFold(name, s) {
+			return true
+		}
+	}
+	return false
+}
+
+// redact hides the credentials a CALL or SEND payload carries:
+//   - 1.6 ChangeConfiguration of the AuthorizationKey key;
+//   - 2.x SetVariables of a secret variable (see secretVariables);
+//   - 2.x SetNetworkProfile connectionData: basicAuthPassword (2.1),
+//     vpn.password, vpn.key, apn.apnPassword and apn.simPin;
+//   - 2.x NotifyReport values of a secret variable (a WriteOnly variable must
+//     not be reported, but a charge point that does so must not leak it here).
+//
+// A signed frame ("<Action>-Signed", OCPP 2.1 Part 4 §7.2) of one of these
+// actions is replaced as a whole: the secret is inside the JWS payload and
+// cannot be redacted without breaking it. Other payloads are unchanged.
 func redact(action string, payload json.RawMessage) json.RawMessage {
+	if base, ok := strings.CutSuffix(action, "-Signed"); ok {
+		switch base {
+		case "ChangeConfiguration", "SetVariables", "SetNetworkProfile", "NotifyReport":
+			return json.RawMessage(`"` + Redacted + `"`)
+		}
+		return payload
+	}
+	var m map[string]any
+	switch action {
+	case "ChangeConfiguration", "SetVariables", "SetNetworkProfile", "NotifyReport":
+		if json.Unmarshal(payload, &m) != nil {
+			return payload
+		}
+	default:
+		return payload
+	}
+	changed := false
 	switch action {
 	case "ChangeConfiguration":
-		var m map[string]any
-		if json.Unmarshal(payload, &m) != nil {
-			return payload
-		}
 		if k, _ := m["key"].(string); strings.EqualFold(k, "AuthorizationKey") {
-			if _, ok := m["value"]; ok {
-				m["value"] = Redacted
-				return marshal(m, payload)
-			}
+			changed = redactKey(m, "value")
 		}
 	case "SetVariables":
-		var m map[string]any
-		if json.Unmarshal(payload, &m) != nil {
-			return payload
-		}
 		data, _ := m["setVariableData"].([]any)
-		changed := false
 		for _, d := range data {
 			dm, _ := d.(map[string]any)
-			v, _ := dm["variable"].(map[string]any)
-			if name, _ := v["name"].(string); strings.EqualFold(name, "BasicAuthPassword") {
-				if _, ok := dm["attributeValue"]; ok {
-					dm["attributeValue"] = Redacted
+			if isSecretVariable(dm["variable"]) && redactKey(dm, "attributeValue") {
+				changed = true
+			}
+		}
+	case "SetNetworkProfile":
+		cd, _ := m["connectionData"].(map[string]any)
+		if redactKey(cd, "basicAuthPassword") {
+			changed = true
+		}
+		vpn, _ := cd["vpn"].(map[string]any)
+		if redactKey(vpn, "password") {
+			changed = true
+		}
+		if redactKey(vpn, "key") {
+			changed = true
+		}
+		apn, _ := cd["apn"].(map[string]any)
+		if redactKey(apn, "apnPassword") {
+			changed = true
+		}
+		if redactKey(apn, "simPin") {
+			changed = true
+		}
+	case "NotifyReport":
+		data, _ := m["reportData"].([]any)
+		for _, d := range data {
+			dm, _ := d.(map[string]any)
+			if !isSecretVariable(dm["variable"]) {
+				continue
+			}
+			attrs, _ := dm["variableAttribute"].([]any)
+			for _, a := range attrs {
+				am, _ := a.(map[string]any)
+				if redactKey(am, "value") {
 					changed = true
 				}
 			}
 		}
-		if changed {
-			return marshal(m, payload)
-		}
+	}
+	if changed {
+		return marshal(m, payload)
 	}
 	return payload
+}
+
+// redactResult hides the credentials a CALLRESULT carries, by the action of
+// the CALL it answers: 1.6 GetConfiguration values of AuthorizationKey (the
+// charge point should not report it, OCPP-J 1.6 §5.1, but may) and 2.x
+// GetVariables values of a secret variable (WriteOnly, 2.0.1 Part 2 B06).
+func redactResult(action string, payload json.RawMessage) json.RawMessage {
+	action, _ = strings.CutSuffix(action, "-Signed")
+	var key, attr string
+	switch action {
+	case "GetConfiguration":
+		key, attr = "configurationKey", "value"
+	case "GetVariables":
+		key, attr = "getVariableResult", "attributeValue"
+	default:
+		return payload
+	}
+	var m map[string]any
+	if json.Unmarshal(payload, &m) != nil {
+		return payload
+	}
+	changed := false
+	list, _ := m[key].([]any)
+	for _, it := range list {
+		im, _ := it.(map[string]any)
+		secret := false
+		if action == "GetConfiguration" {
+			k, _ := im["key"].(string)
+			secret = strings.EqualFold(k, "AuthorizationKey")
+		} else {
+			secret = isSecretVariable(im["variable"])
+		}
+		if secret && redactKey(im, attr) {
+			changed = true
+		}
+	}
+	if changed {
+		return marshal(m, payload)
+	}
+	return payload
+}
+
+// redactKey replaces m[k] with Redacted when present.
+func redactKey(m map[string]any, k string) bool {
+	if _, ok := m[k]; !ok {
+		return false
+	}
+	m[k] = Redacted
+	return true
 }
 
 func marshal(v any, fallback json.RawMessage) json.RawMessage {

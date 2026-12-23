@@ -541,8 +541,13 @@ arrives before that is logged before the CALL it answers, and then carries no `a
 CALL it answers; `payload` (CALL, CALLRESULT, SEND), `errorCode`, `errorDescription`
 and `errorDetails` (errors) follow the frame; a frame that is not an OCPP-J array is
 kept as text in `raw`; `writeError` marks an outbound frame that failed to be written.
-Credentials a CSMS sends are masked as `***`: the 1.6 `AuthorizationKey` of
-ChangeConfiguration and the 2.x `BasicAuthPassword` of SetVariables. HTTP headers
+Credentials are masked as `***`: the 1.6 `AuthorizationKey` (ChangeConfiguration,
+and its value in a GetConfiguration answer); the 2.x secret variables
+`BasicAuthPassword`, `VpnPassword`, `VpnKey`, `ApnPassword` and `SimPin` in
+SetVariables, GetVariables answers and NotifyReport; and the SetNetworkProfile
+`connectionData` fields `basicAuthPassword` (2.1), `vpn.password`, `vpn.key`,
+`apn.apnPassword` and `apn.simPin`. A signed 2.1 frame (`<Action>-Signed`) of one
+of these actions has its whole payload replaced by `"***"`. HTTP headers
 (Authorization included) are never logged.
 
 - `GET /messages?cp=&action=&direction=&since=&limit=` - matching entries, oldest
