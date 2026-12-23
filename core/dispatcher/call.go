@@ -78,7 +78,10 @@ func (c *Conn) call(ctx context.Context, action string, reqPayload []byte, acqui
 		c.pending.resolve(msgID, rawResult{err: ocppj.ErrCallTimeout})
 	}).Stop
 
-	c.pending.add(msgID, pc)
+	if !c.pending.add(msgID, pc) {
+		pc.cancel()
+		return nil, fmt.Errorf("call %s: %w", msgID, ocppj.ErrDuplicateMessageID)
+	}
 	c.cfg.Metrics.PendingDelta(1)
 	defer func() {
 		c.pending.remove(msgID)

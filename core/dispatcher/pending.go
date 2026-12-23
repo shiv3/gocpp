@@ -31,20 +31,29 @@ type pendingStore struct {
 
 func newPendingStore() *pendingStore { return &pendingStore{} }
 
-func (p *pendingStore) add(id string, pc *pendingCall) {
+// add registers pc under id. It returns false and changes nothing when a call
+// with the same id is already pending: replacing it would hand the first call's
+// answer, timeout and cleanup to the second one.
+func (p *pendingStore) add(id string, pc *pendingCall) bool {
 	p.mu.Lock()
+	defer p.mu.Unlock()
 	switch {
 	case p.one == nil:
+		if p.more[id] != nil {
+			return false
+		}
 		p.oneID, p.one = id, pc
 	case p.oneID == id:
-		p.one = pc
+		return false
 	default:
 		if p.more == nil {
 			p.more = make(map[string]*pendingCall)
+		} else if p.more[id] != nil {
+			return false
 		}
 		p.more[id] = pc
 	}
-	p.mu.Unlock()
+	return true
 }
 
 // takeLocked removes and returns the entry for id, or nil.
