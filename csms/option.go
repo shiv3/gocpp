@@ -546,6 +546,30 @@ func WithStrictSchema(strict bool) Option {
 	})
 }
 
+// WithValidation sets the schema registry and the validation mode in one
+// option, so neither half can be forgotten: a mode without a registry validates
+// nothing, and a registry without a mode validates nothing either (validation is
+// off by default, see the README "Validation" section). With validation off, a
+// required field the peer left out decodes as its Go zero value (connectorId 0,
+// which OCPP 1.6 reads as "the whole charge point"), although OCPP-J 1.6 §4.2.3
+// and OCPP 2.0.1 Part 4 §4.2.3 expect a CALLERROR for a missing mandatory field.
+// mode is dispatcher.SchemaModeStrict, SchemaModeLenient, SchemaModeTolerant or
+// SchemaModeOff; the last schema option in the list wins, as with
+// WithStrictSchema, WithLenientSchema and WithTolerantSchema.
+//
+//	reg := schema.NewRegistry()
+//	_ = v201.RegisterSchemas(reg)
+//	server := csms.NewServer(csms.WithValidation(reg, dispatcher.SchemaModeStrict))
+func WithValidation(reg *schema.Registry, mode dispatcher.SchemaMode) Option {
+	return optionFunc(func(c *serverConfig) {
+		c.registry = reg
+		c.dispatcher.SchemaMode = mode
+		if mode == dispatcher.SchemaModeLenient {
+			c.ocppGoValidation = false
+		}
+	})
+}
+
 // WithTolerantSchema enables schema validation that logs validation failures
 // but continues processing messages. If WithStrictSchema and WithTolerantSchema
 // are both used, the last option in the list wins.
@@ -944,4 +968,13 @@ func WithTrustedProxies(prefixes ...netip.Prefix) Option {
 	return optionFunc(func(c *serverConfig) {
 		c.trustedProxies = append(append([]netip.Prefix(nil), c.trustedProxies...), prefixes...)
 	})
+}
+
+// warnSchemaModeWithoutRegistry logs once, at construction, that a schema mode
+// was asked for but no registry was given, so nothing will be validated.
+func warnSchemaModeWithoutRegistry(l *slog.Logger, reg *schema.Registry, mode dispatcher.SchemaMode) {
+	if reg != nil || mode == dispatcher.SchemaModeOff || l == nil {
+		return
+	}
+	l.Warn("schema validation mode set without a schema registry: nothing is validated (use WithValidation or WithSchemaRegistry)")
 }

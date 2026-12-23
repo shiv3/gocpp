@@ -99,6 +99,7 @@ func NewServer(opts ...Option) *Server {
 			cfg.link = splitHub.Backend()
 		}
 	}
+	warnSchemaModeWithoutRegistry(cfg.dispatcher.Logger, cfg.registry, cfg.dispatcher.SchemaMode)
 	if cfg.registry != nil && !cfg.timeEncoding.IsZero() {
 		cfg.dispatcher.OutboundTransform = func(version ocppj.Version, action, kind string, payload []byte) ([]byte, error) {
 			v, ok := cfg.registry.Lookup(string(version), action, kind)
