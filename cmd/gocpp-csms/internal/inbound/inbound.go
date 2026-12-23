@@ -68,6 +68,10 @@ type Options struct {
 	// status answered for it in Authorize, StartTransaction (1.6) and
 	// TransactionEvent (2.x). Tokens not listed are Accepted.
 	IDTokenStatuses map[string]string
+	// IDTokenGroups maps an id token, lower-cased, to its group id, answered
+	// as parentIdTag (1.6) or groupIdToken (2.x) wherever idTagInfo or
+	// idTokenInfo is answered for the token. Tokens not listed get none.
+	IDTokenGroups map[string]string
 	// BootInterval is the interval of BootNotification answers (seconds).
 	BootInterval int
 	Logger       *slog.Logger
@@ -270,7 +274,7 @@ func (h *Handler) startTransaction16(call Call) (json.RawMessage, error) {
 	// A refused idTag still gets a transactionId and the transaction stays in
 	// the store: the station stops it itself with a StopTransaction that
 	// refers to this id (1.6 4.8, 3.5.4).
-	return marshal(map[string]any{"idTagInfo": map[string]string{"status": h.idStatus(call, req.IDTag)}, "transactionId": id})
+	return marshal(map[string]any{"idTagInfo": h.idInfo(call, req.IDTag), "transactionId": id})
 }
 
 type stopTransaction16 struct {
@@ -369,7 +373,7 @@ func (h *Handler) transactionEvent(call Call) (json.RawMessage, error) {
 	}
 	h.opts.Txns.Apply(call.CPID, ev)
 	if req.IDToken != nil {
-		return marshal(map[string]any{"idTokenInfo": map[string]string{"status": h.idStatus(call, req.IDToken.IDToken)}})
+		return marshal(map[string]any{"idTokenInfo": h.idInfo(call, req.IDToken.IDToken)})
 	}
 	return json.RawMessage(`{}`), nil
 }
@@ -381,7 +385,7 @@ func (h *Handler) authorize(call Call) (json.RawMessage, error) {
 			IDTag string `json:"idTag"`
 		}
 		_ = json.Unmarshal(call.Payload, &req)
-		return marshal(map[string]any{"idTagInfo": map[string]string{"status": h.idStatus(call, req.IDTag)}})
+		return marshal(map[string]any{"idTagInfo": h.idInfo(call, req.IDTag)})
 	}
 	var req struct {
 		IDToken struct {
@@ -389,8 +393,28 @@ func (h *Handler) authorize(call Call) (json.RawMessage, error) {
 		} `json:"idToken"`
 	}
 	_ = json.Unmarshal(call.Payload, &req)
-	return marshal(map[string]any{"idTokenInfo": map[string]string{"status": h.idStatus(call, req.IDToken.IDToken)}})
+	return marshal(map[string]any{"idTokenInfo": h.idInfo(call, req.IDToken.IDToken)})
 }
+
+// idInfo is the idTagInfo (1.6) or idTokenInfo (2.x) answered for token:
+// its status and, when --id-token-groups lists the token, its group. The
+// group is a groupIdToken of type Central in 2.x (C09.FR.13) and a
+// parentIdTag in 1.6, where it is left out when longer than the 20
+// characters an IdToken may have there.
+func (h *Handler) idInfo(call Call, token string) map[string]any {
+	info := map[string]any{"status": h.idStatus(call, token)}
+	if group, ok := h.opts.IDTokenGroups[strings.ToLower(token)]; ok {
+		if call.Version != ocppj.V16 {
+			info["groupIdToken"] = map[string]string{"idToken": group, "type": "Central"}
+		} else if len(group) <= maxIDTag16 {
+			info["parentIdTag"] = group
+		}
+	}
+	return info
+}
+
+// maxIDTag16 is the length of a 1.6 IdToken (CiString20Type).
+const maxIDTag16 = 20
 
 // idStatus is the authorization status to answer for token: the configured
 // one (matched case-insensitively, OCPP id tokens being case-insensitive), or

@@ -3,6 +3,7 @@ package config
 import (
 	"flag"
 	"io"
+	"strings"
 	"testing"
 	"time"
 )
@@ -95,5 +96,38 @@ func TestIDTokenStatuses(t *testing.T) {
 	}
 	if _, err := parse(t, map[string]string{"GOCPP_CSMS_ID_TOKEN_STATUSES": "T=Bogus"}); err == nil {
 		t.Error("bad env value accepted")
+	}
+}
+
+func TestIDTokenGroups(t *testing.T) {
+	c, err := parse(t, nil)
+	if err != nil || len(c.IDTokenGroups) != 0 {
+		t.Fatalf("default: %v %v", c.IDTokenGroups, err)
+	}
+	c, err = parse(t, nil, "--id-token-groups", "TAG-A=Family, tag-b=Family,X=Y=G1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := map[string]string{"tag-a": "Family", "tag-b": "Family", "x=y": "G1"}
+	if len(c.IDTokenGroups) != len(want) {
+		t.Fatalf("got %v", c.IDTokenGroups)
+	}
+	for k, v := range want {
+		if c.IDTokenGroups[k] != v {
+			t.Errorf("%s = %q, want %q", k, c.IDTokenGroups[k], v)
+		}
+	}
+	c, err = parse(t, map[string]string{"GOCPP_CSMS_ID_TOKEN_GROUPS": "T=G"})
+	if err != nil || c.IDTokenGroups["t"] != "G" {
+		t.Fatalf("env: %v %v", c, err)
+	}
+	long := strings.Repeat("g", 37)
+	for _, bad := range []string{"T", "=G", "T=", "T=" + long, "T=G,", "T=G,t=H", "T=G,,U=H"} {
+		if _, err := parse(t, nil, "--id-token-groups", bad); err == nil {
+			t.Errorf("%q: no error", bad)
+		}
+	}
+	if _, err := parse(t, nil, "--id-token-groups", "T="+strings.Repeat("g", 36)); err != nil {
+		t.Errorf("36 characters: %v", err)
 	}
 }
