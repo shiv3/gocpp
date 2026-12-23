@@ -215,6 +215,7 @@ func (c *Conn) runHandler(frame ocppj.Frame) {
 		// reader: it parks at most MaxConcurrentHandlers goroutines per
 		// connection and backs up through the inbound queue.
 		if err := lim.Acquire(c.ctx, 1); err != nil {
+			c.releaseInboundID(frame.MsgID)
 			return // connection ended while waiting; the frame is dropped
 		}
 		defer lim.Release(1)
@@ -254,6 +255,7 @@ func (c *Conn) runHandler(frame ocppj.Frame) {
 	switch {
 	case out.Err == nil:
 		sent := c.sendCallResult(frame.MsgID, out.Payload)
+		c.releaseInboundID(frame.MsgID)
 		if fns := ar.finish(sent); len(fns) > 0 {
 			c.runAfterReply(fns)
 		}
@@ -261,6 +263,7 @@ func (c *Conn) runHandler(frame ocppj.Frame) {
 	case !out.NoReply:
 		c.sendCallErrorWire(frame.MsgID, out.Wire, out.Err)
 	}
+	c.releaseInboundID(frame.MsgID)
 	ar.finish(false)
 }
 

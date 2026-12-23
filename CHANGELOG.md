@@ -8,6 +8,7 @@ All notable changes to this project are documented here. The format is based on
 
 ### Added
 
+- `csms.WithRejectDuplicateCalls` / `cp.WithRejectDuplicateCalls` (`dispatcher.Config.RejectDuplicateInboundCalls`): an inbound CALL whose message id is still queued or being handled on the same connection is answered with a GenericError CALLERROR instead of running its handler a second time (OCPP 2.0.1 Part 4 §4.2.3). A peer may retry a timed-out CALL with the same id (§4.1.4, OCPP-J 1.6 errata 3.1); without the option such a retry runs the operation twice. New `dispatcher.ErrorSourceDuplicateMessageID` for an `ErrorCodeMapper`. Off by default.
 - `gocpp-csms serve --id-token-statuses` (`GOCPP_CSMS_ID_TOKEN_STATUSES`): a `token=status` list answered instead of `Accepted` in Authorize, 1.6 StartTransaction and 2.x TransactionEvent. Tokens match case-insensitively; a status a 1.6 connection does not define is answered `Invalid`. Default empty keeps every token `Accepted`.
 - CI job `test-32bit`: `go vet` and the test suite of the root module under `GOARCH=386`, and a `GOARCH=arm` build, so 32-bit overflows and 64-bit atomic alignment faults are caught.
 - Weekly `schema updates` workflow and `scripts/check-schema-updates.sh`: compares the vendored OCA schemas with the published ones (JSON-normalised) and, on a difference, fails and opens or updates an issue. It never commits. Needs the repository variables `V16_SCHEMA_URL`, `V201_SCHEMA_URL`, `V21_SCHEMA_URL`.

@@ -1,6 +1,10 @@
 package dispatcher
 
-import "github.com/shiv3/gocpp/core/ocppj"
+import (
+	"errors"
+
+	"github.com/shiv3/gocpp/core/ocppj"
+)
 
 // Inbound CALL/SEND scheduling. There is no dispatcher goroutine: the reader
 // starts a handler goroutine itself when a slot is free and otherwise parks the
@@ -114,4 +118,47 @@ func (c *Conn) dropInbound() {
 	c.inQ = nil
 	c.wakeReaderLocked()
 	c.inMu.Unlock()
+}
+
+// claimInboundID records id as being handled. It reports false when a CALL with
+// the same id is still queued or running on this connection.
+func (c *Conn) claimInboundID(id string) bool {
+	c.inMu.Lock()
+	defer c.inMu.Unlock()
+	if _, busy := c.inIDs[id]; busy {
+		return false
+	}
+	if c.inIDs == nil {
+		c.inIDs = make(map[string]struct{})
+	}
+	c.inIDs[id] = struct{}{}
+	return true
+}
+
+// releaseInboundID frees id once its CALL was answered (or, when the handler
+// could not start, given up), so a later CALL may use it again.
+func (c *Conn) releaseInboundID(id string) {
+	if !c.cfg.RejectDuplicateInboundCalls {
+		return
+	}
+	c.inMu.Lock()
+	delete(c.inIDs, id)
+	c.inMu.Unlock()
+}
+
+// errDuplicateInboundCall is the cause an ErrorCodeMapper sees for
+// ErrorSourceDuplicateMessageID.
+var errDuplicateInboundCall = errors.New("a CALL with this message id is already being handled")
+
+// duplicateInboundCall answers a CALL whose message id is still being handled.
+// OCPP 2.0.1 Part 4 §4.2.3 names "an existing call with the same unique
+// identifier is being handled already" as a reason for a CALLERROR; the handler
+// is not run a second time.
+func (c *Conn) duplicateInboundCall(frame ocppj.Frame) {
+	c.cfg.Logger.WarnContext(c.ctx, "inbound CALL with a message id that is being handled; refused",
+		"cp_id", c.id, "action", frame.Action, "msg_id", frame.MsgID)
+	def := ocppj.NewCallError(ocppj.ErrorCodeGenericError, errDuplicateInboundCall.Error(), nil)
+	if wire, reply := c.pipe.MapBuiltinError(ErrorSourceDuplicateMessageID, frame.Action, errDuplicateInboundCall, def, true); reply {
+		c.trySendCallErrorWire(frame.MsgID, wire, def.Description)
+	}
 }

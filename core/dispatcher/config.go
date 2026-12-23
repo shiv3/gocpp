@@ -62,6 +62,11 @@ const (
 	// echoed to the peer. A readable CALL id is answered as ErrorSourceMalformedFrame
 	// instead, and a frame that starts as a CALLRESULT or CALLERROR is never answered.
 	ErrorSourceCorruptFrame
+	// ErrorSourceDuplicateMessageID: an inbound CALL whose message id is still
+	// being handled on the connection, refused under
+	// Config.RejectDuplicateInboundCalls (OCPP 2.0.1 Part 4 §4.2.3). Default
+	// GenericError.
+	ErrorSourceDuplicateMessageID
 )
 
 // ErrorContext describes one built-in CALLERROR decision for an ErrorCodeMapper.
@@ -167,6 +172,14 @@ type Config struct {
 	// beyond it returns ocppj.ErrQueueFull.
 	AsyncQueueSize        int
 	MaxConcurrentHandlers int64
+	// RejectDuplicateInboundCalls answers an inbound CALL whose message id is
+	// still queued or being handled on the same connection with a CALLERROR
+	// (ErrorSourceDuplicateMessageID) instead of running the handler a second
+	// time. OCPP 2.0.1 Part 4 §4.1.4 lets a sender retry with the same id after
+	// its own timeout, and §4.2.3 lists "an existing call with the same unique
+	// identifier is being handled already" as a CALLERROR case. Off by default:
+	// every frame is handled.
+	RejectDuplicateInboundCalls bool
 	// GlobalHandlerLimiter, when non-nil, bounds the total number of inbound
 	// handlers running concurrently across all connections that share it. It is
 	// acquired in addition to the per-connection MaxConcurrentHandlers budget.

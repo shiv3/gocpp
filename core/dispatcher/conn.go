@@ -99,6 +99,9 @@ type Conn struct {
 	gateOpen    bool
 	inSpace     chan struct{}
 	maxHandlers int
+	// inIDs holds the message ids of inbound CALLs being handled (queued or
+	// running) when Config.RejectDuplicateInboundCalls is set; nil otherwise.
+	inIDs map[string]struct{}
 
 	// Activity timestamps (UnixNano) behind Stats.
 	connectedAt atomic.Int64
@@ -778,6 +781,10 @@ func (c *Conn) routeInbound(frame ocppj.Frame) bool {
 				}
 				return true
 			}
+		}
+		if frame.Type == ocppj.Call && c.cfg.RejectDuplicateInboundCalls && !c.claimInboundID(frame.MsgID) {
+			c.duplicateInboundCall(frame)
+			return true
 		}
 		return c.enqueueInbound(frame)
 	}
