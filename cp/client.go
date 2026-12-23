@@ -7,6 +7,7 @@ import (
 	"errors"
 	"net/http"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/cenkalti/backoff/v4"
@@ -27,6 +28,10 @@ type Client struct {
 	mu    sync.RWMutex
 	conn  *dispatcher.Conn
 	queue *outboundQueue
+
+	// retry is the OCPP reconnect schedule (WithRetryBackOff, SetRetryBackOff);
+	// nil means the exponential back-off of WithReconnectBackoff.
+	retry atomic.Pointer[RetryBackOff]
 }
 
 // NewClient creates a charge point client. Call Connect or Run to establish.
@@ -71,6 +76,9 @@ func NewClient(cpID, csmsURL string, opts ...Option) *Client {
 	}
 	if cfg.offlineQueueCapacity > 0 {
 		client.queue = newOutboundQueue(cfg.offlineQueueCapacity, cfg.dispatcher.CallTimeout, cfg.retryInFlight)
+	}
+	if cfg.retryBackOff != nil {
+		client.retry.Store(cfg.retryBackOff)
 	}
 	return client
 }
@@ -252,6 +260,9 @@ func (c *Client) Run(ctx context.Context) error {
 // MaxElapsedTime is 15 minutes, which would silently end Run for a charge point
 // that has been up longer than that; we default to unlimited instead.
 func (c *Client) newBackOff() backoff.BackOff {
+	if c.retry.Load() != nil {
+		return &retrySchedule{cfg: &c.retry}
+	}
 	bo := backoff.NewExponentialBackOff()
 	if c.cfg.reconnectInitial > 0 {
 		bo.InitialInterval = c.cfg.reconnectInitial
