@@ -21,6 +21,7 @@ jobs:
           - {pkg: ./core/ocppj, name: FuzzParseEquivalence}
           - {pkg: ./core/ocppj, name: FuzzParseRoundTrip}
           - {pkg: ./core/ocppj, name: FuzzEncodeEquivalence}
+          - {pkg: ./core/ocppj/signing, name: FuzzVerifyPayload}
           - {pkg: ./core/schema, name: FuzzLenientEquivalence}
           - {pkg: ./core/schema, name: FuzzDecodeEquivalence}
           - {pkg: ./core/schema, name: FuzzValidatorInvariants}
