@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"github.com/shiv3/gocpp/cmd/gocpp-csms/internal/actions"
+	"github.com/shiv3/gocpp/cmd/gocpp-csms/internal/txn"
 )
 
 // EnvPrefix is prepended to every flag's environment variable name.
@@ -156,6 +157,9 @@ type Config struct {
 	CommandTimeout     time.Duration
 	// BootInterval is the heartbeat interval sent in BootNotification answers.
 	BootInterval int
+	// MaxActiveTransactions bounds the active transactions of the store
+	// (0 = unlimited); beyond it the least recently updated one is ended.
+	MaxActiveTransactions int
 	// Schema is the schema validation mode: strict, tolerant, lenient or off.
 	Schema string
 
@@ -198,6 +202,7 @@ func Bind(b *Binder) *Config {
 	b.Duration(&c.DrainTimeout, "drain-timeout", 30*time.Second, "on SIGTERM, time to close charge point connections before stopping")
 	b.Duration(&c.CommandTimeout, "command-timeout", 30*time.Second, "timeout of a CSMS-initiated command")
 	b.Int(&c.BootInterval, "boot-interval", 300, "heartbeat interval (seconds) sent in BootNotification answers")
+	b.Int(&c.MaxActiveTransactions, "max-active-transactions", txn.DefaultMaxActive, `active transactions kept over all charge points (0 = unlimited); beyond it the least recently updated one is ended with stoppedReason "Evicted"`)
 	b.String(&c.Schema, "schema", "strict", "schema validation of charge point messages: strict, tolerant, lenient or off")
 	b.Var(idTokenStatusesValue{&c.IDTokenStatuses}, "id-token-statuses", "", "comma-separated token=status pairs answered instead of Accepted in Authorize, StartTransaction and TransactionEvent, for example TAG-INV=Invalid,TAG-EXP=Expired (tokens match case-insensitively)")
 	b.Bool(&c.Record, "record", false, "write one NDJSON line per received charge point CALL on stdout")
@@ -256,6 +261,9 @@ func (c *Config) Validate() error {
 	}
 	if c.BootInterval < 1 {
 		errs = append(errs, errors.New("--boot-interval must be at least 1"))
+	}
+	if c.MaxActiveTransactions < 0 {
+		errs = append(errs, errors.New("--max-active-transactions must not be negative"))
 	}
 	return errors.Join(errs...)
 }
