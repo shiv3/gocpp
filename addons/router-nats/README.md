@@ -28,6 +28,12 @@ Use `WithSubjectPrefix` when several deployments share the same NATS account:
 router := routernats.New(nc, "csms-a", registry, routernats.WithSubjectPrefix("prod.gocpp.route"))
 ```
 
+NATS delivers the messages of a subscription one after another; `ServeRemote`
+runs each request in its own goroutine, so a charge point that is slow to answer
+does not hold up the calls for other charge points. `WithMaxConcurrentRequests`
+bounds how many run at once (default 256); at the bound, delivery waits.
+`ServeRemote` returns after the requests in flight have finished.
+
 ## Integration Test
 
 Default tests use a fake transport and do not open sockets. To run the live
