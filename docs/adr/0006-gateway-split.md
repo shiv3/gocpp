@@ -25,7 +25,12 @@ A CSMS can run as two parts joined by a link, or as one process as before:
   the gateway that holds it. Deploying a backend disconnects nobody.
 - Per-charger ordering comes from OCPP (one outstanding CALL per side), enforced at
   the gateway, so the link needs no partitioning and any backend can serve any
-  message.
+  message. The gateway enforces its own outbound slot; inbound CALLs are forwarded
+  as they arrive and, by default, up to 16 per connection run at once. A peer may
+  send its next CALL after its own timeout (OCPP 2.0.1 Part 4 §4.1.1), so a slow
+  backend can be overtaken. `WithOrderedInbound` on the gateway forwards one
+  inbound CALL of a charger at a time (SENDs are handed over in order, not
+  awaited).
 - Links are pluggable: in-process, gRPC streams (the default, backends dial
   gateways) and NATS. Sessions are tracked in a `SessionRegistry` whose epochs make
   every write conditional.

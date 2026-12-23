@@ -165,7 +165,15 @@ type Config struct {
 	// AsyncQueueSize bounds the per-connection queue of calls waiting for the
 	// outbound slot (sync and async) when SerializeOutboundCalls is set; waiting
 	// beyond it returns ocppj.ErrQueueFull.
-	AsyncQueueSize        int
+	AsyncQueueSize int
+	// MaxConcurrentHandlers bounds the inbound CALL/SEND handlers that run at
+	// once on one connection (default 16). Frames start in arrival order, but
+	// with more than one slot a slow handler is overtaken: its answer goes out
+	// after the answer to a later CALL. OCPP lets a peer send its next CALL once
+	// the previous one has timed out (OCPP 2.0.1 Part 4 §4.1.1, OCPP-J 1.6
+	// §4.1.1), and 2.1 SENDs are never answered, so two messages of one peer can
+	// be in progress together. 1 handles them strictly one after the other, in
+	// arrival order (see csms.WithOrderedInbound). Values below 1 mean 1.
 	MaxConcurrentHandlers int64
 	// GlobalHandlerLimiter, when non-nil, bounds the total number of inbound
 	// handlers running concurrently across all connections that share it. It is
