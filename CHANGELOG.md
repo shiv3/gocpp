@@ -111,6 +111,7 @@ All notable changes to this project are documented here. The format is based on
   nothing) and recommend `WithLenientSchema()` for production, `WithTolerantSchema()` to observe a fleet.
 - `gocpp-csms serve` answers Get15118EVCertificate with `Failed` instead of `Accepted`
   with an empty `exiResponse`.
+- Behaviour change of the default keepalive (`dispatcher.DefaultConfig`, so `csms.NewServer` and `cp.NewClient` without keepalive options): the WebSocket ping interval is 30 s instead of 54 s. The read idle watchdog (60 s) counts from the last inbound frame, ping or pong, so with a 54 s interval a pong on an idle connection had only 6 s to arrive and a healthy peer with a slower pong was closed although the pong wait is 60 s. It now has 30 s. Pong wait and read timeout are unchanged, so a dead or silent peer is still closed 60 s after its last frame. The `WithOCPPGoCompat` presets set their own keepalive and are unchanged. Set `WithWebSocketPingInterval(54*time.Second)` for the old timing.
 
 ### Fixed
 

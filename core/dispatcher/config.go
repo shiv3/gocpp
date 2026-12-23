@@ -125,6 +125,9 @@ type Config struct {
 	PongWait     time.Duration
 	// ReadTimeout cancels the connection if no inbound frame (data, ping, or
 	// pong) arrives within this duration. 0 disables the read idle watchdog.
+	// With pings on, a pong on an otherwise idle connection must arrive within
+	// min(PongWait, ReadTimeout - PingInterval), so keep PingInterval well
+	// below ReadTimeout.
 	ReadTimeout time.Duration
 	// AbortOnReadIdle makes a connection closed by the read idle watchdog drop
 	// the TCP connection without a close frame (the peer sees close code 1006),
@@ -279,11 +282,15 @@ type Config struct {
 }
 
 // DefaultConfig returns production-sane defaults.
+//
+// PingInterval is half of ReadTimeout: the read watchdog counts from the last
+// inbound frame, ping or pong, so on an idle connection a pong has ReadTimeout
+// minus PingInterval (30 s) to arrive before the connection is closed.
 func DefaultConfig() Config {
 	return Config{
 		CallTimeout:            30 * time.Second,
 		WriteTimeout:           10 * time.Second,
-		PingInterval:           54 * time.Second,
+		PingInterval:           30 * time.Second,
 		PongWait:               60 * time.Second,
 		ReadTimeout:            60 * time.Second,
 		SerializeOutboundCalls: true,

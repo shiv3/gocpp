@@ -25,7 +25,7 @@ srv := csms.NewServer(
     csms.WithSchemaRegistry(reg), // the preset's lenient mode and time encoding need it
     csms.WithOCPPGoCompat(),
     // later options win: put one behaviour back to the gocpp default
-    csms.WithWebSocketPingInterval(54*time.Second),
+    csms.WithWebSocketPingInterval(30*time.Second),
 )
 ```
 
@@ -75,7 +75,7 @@ row by row except where stated.
 | 11c | Data frame that is not valid JSON (for example a truncated CALL) | CALL with a readable id in the prefix: FormationViolation (FormatViolation on 2.x), id echoed. Otherwise 2.x: `RpcFrameworkError` with message id `-1`; 1.6: no reply. A frame that starts as a CALLRESULT, CALLERROR or SEND is never answered. The text never quotes the frame | no reply | no reply (logged) | 2.0.1 Part 4 §4.2.3: invalid JSON is a reason for a CALLERROR, an unreadable id is answered with `-1`, and the CALLERROR must not contain invalid JSON |
 | 12 | Message id empty or longer than 36 characters | strict: over-long id answered with FormationViolation (id echoed), empty id dropped; lenient/tolerant: accepted and logged | dropped silently | dropped silently | OCPP-J: `messageId` is at most 36 characters |
 | 13 | Outbound date-time | as `encoding/json` writes `time.Time`: RFC 3339, original offset, fractional seconds when present | UTC (`Z`), whole seconds | UTC, whole seconds (`time.RFC3339`) | RFC 3339 |
-| 14 | Idle connection | server pings every 54 s (the charger's pong keeps the link alive); closes after 60 s with no frame, ping or pong, with a close frame (1000) | no server pings; closes after 60 s without any inbound frame, dropping the TCP connection without a close frame (charger sees 1006); `WithGracefulIdleClose()` sends 1000 | no server pings; read deadline 60 s, reset by any frame or ping; the connection is dropped (1006) | RFC 6455 §5.5 allows either side to ping |
+| 14 | Idle connection | server pings every 30 s (the charger's pong keeps the link alive); closes after 60 s with no frame, ping or pong, with a close frame (1000) | no server pings; closes after 60 s without any inbound frame, dropping the TCP connection without a close frame (charger sees 1006); `WithGracefulIdleClose()` sends 1000 | no server pings; read deadline 60 s, reset by any frame or ping; the connection is dropped (1006) | RFC 6455 §5.5 allows either side to ping |
 | 15 | Second connection with the id of a connected charger | last wins: the old socket is closed (1008), the new one is served | first wins: the new socket is upgraded, then closed with 1008 "a connection with this ID already exists"; `WithDuplicatePolicy(DuplicatePolicyCloseExisting)` after the preset puts last wins back | first wins: the new socket is upgraded, then closed with 1008 "a connection with this ID already exists" | OCPP-J 1.6 §3.1 is silent; a charger that reconnects after a half-open drop is locked out under first-wins |
 | 16 | Inbound frame larger than 1 MiB | connection closed with 1009 | no limit; `WithMaxMessageSize(n)` after the preset sets one | no limit | unspecified; an unlimited read lets any peer exhaust memory |
 | 17 | Application handler panics | recovered, `InternalError`, connection and process survive | same | process crashes | |

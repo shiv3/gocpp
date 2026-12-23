@@ -800,7 +800,7 @@ func WithMessageIDPolicy(p dispatcher.MessageIDPolicy) Option {
 // Handler panics stay contained (InternalError) and are not reproduced.
 //
 // Options listed after it win, so any single behaviour can be put back, e.g.
-// csms.WithOCPPGoCompat(), csms.WithWebSocketPingInterval(54*time.Second). The
+// csms.WithOCPPGoCompat(), csms.WithWebSocketPingInterval(30*time.Second). The
 // lenient schema mode and the time encoding need WithSchemaRegistry. See
 // docs/migration-from-ocpp-go.md for what each part changes and why.
 func WithOCPPGoCompat() Option {
