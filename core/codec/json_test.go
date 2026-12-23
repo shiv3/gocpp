@@ -40,3 +40,25 @@ func TestUnmarshalIntegralFloatForInt(t *testing.T) {
 		t.Fatal("string for int must still be rejected")
 	}
 }
+
+// Integrality is exact: numbers a float64 rounds to an integer are not
+// integers, and integral values beyond 2^53 still decode.
+func TestUnmarshalIntegralIsExact(t *testing.T) {
+	var v struct {
+		N int64 `json:"n"`
+	}
+	for _, s := range []string{"1.0000000000000000001", "0.99999999999999999999", "1e-400", "12e-1", "1.5e-9223372036854775808"} {
+		if err := Unmarshal([]byte(`{"n":`+s+`}`), &v); err == nil {
+			t.Errorf("%s decoded as %d, want an error", s, v.N)
+		}
+	}
+	for s, want := range map[string]int64{
+		"100e-2": 1, "-0.0": 0, "0e99999999999999999999": 0, "9007199254740993.0": 9007199254740993,
+		"-9223372036854775808.0": -9223372036854775808, "1.5e1": 15,
+	} {
+		v.N = -1
+		if err := Unmarshal([]byte(`{"n":`+s+`}`), &v); err != nil || v.N != want {
+			t.Errorf("%s: got %d, %v; want %d", s, v.N, err, want)
+		}
+	}
+}
