@@ -26,38 +26,18 @@ func (c *Conn) call(ctx context.Context, action string, reqPayload []byte, acqui
 		return nil, ocppj.ErrGatewayDraining
 	}
 	defer c.endCall()
-	start := time.Now()
-	c.cfg.Metrics.CallStarted(action, "outbound")
-	defer func() {
-		status := "ok"
-		if err != nil {
-			status = "error"
-		}
-		c.cfg.Metrics.CallCompleted(action, "outbound", time.Since(start), status)
-	}()
+	start := c.outboundStarted(action)
+	defer func() { c.outboundCompleted(action, start, err) }()
 
 	msgID := ocppj.OutboundMessageID(ctx)
 	ocppj.NotifyMessageID(ctx, msgID)
-	sendPayload, verr := c.pipe.ValidateOutbound(ctx, action, "request", reqPayload)
-	if verr != nil {
-		return nil, verr
-	}
-	sendPayload, err = c.pipe.TransformOutbound(action, "request", sendPayload)
+	sendPayload, err := c.prepareOutbound(ctx, action, reqPayload)
 	if err != nil {
 		return nil, err
 	}
-	var raw []byte
-	if c.cfg.Signer != nil {
-		signed, serr := c.cfg.Signer.SignPayload(action, ocppj.Call, sendPayload)
-		if serr != nil {
-			return nil, fmt.Errorf("sign call: %w", serr)
-		}
-		raw, err = ocppj.EncodeSignedCall(msgID, action, signed)
-	} else {
-		raw, err = ocppj.EncodeCall(msgID, action, sendPayload)
-	}
+	raw, err := c.encodeOutbound(ocppj.Call, msgID, action, sendPayload)
 	if err != nil {
-		return nil, fmt.Errorf("encode call: %w", err)
+		return nil, err
 	}
 	if acquire && c.cfg.SerializeOutboundCalls {
 		if err := c.acquireSlot(ctx); err != nil {
@@ -142,4 +122,60 @@ func notifySent(ctx context.Context) {
 	if fn, _ := ctx.Value(sentHookKey{}).(func()); fn != nil {
 		fn()
 	}
+}
+
+// outboundStarted records the start of an outbound call or send in the metrics
+// and returns the start time for outboundCompleted.
+func (c *Conn) outboundStarted(action string) time.Time {
+	c.cfg.Metrics.CallStarted(action, "outbound")
+	return time.Now()
+}
+
+// outboundCompleted records the completion of an outbound call or send. It is
+// called from a deferred closure over the named error result (a closure that
+// escapes would add heap allocations to the call path).
+func (c *Conn) outboundCompleted(action string, start time.Time, err error) {
+	status := "ok"
+	if err != nil {
+		status = "error"
+	}
+	c.cfg.Metrics.CallCompleted(action, "outbound", time.Since(start), status)
+}
+
+// prepareOutbound validates an outbound request payload against its schema and
+// applies the outbound transform, in that order.
+func (c *Conn) prepareOutbound(ctx context.Context, action string, reqPayload []byte) ([]byte, error) {
+	sendPayload, err := c.pipe.ValidateOutbound(ctx, action, "request", reqPayload)
+	if err != nil {
+		return nil, err
+	}
+	return c.pipe.TransformOutbound(action, "request", sendPayload)
+}
+
+// encodeOutbound frames a CALL or SEND (msgType ocppj.Call or ocppj.Send),
+// signing the payload first when a Signer is configured.
+func (c *Conn) encodeOutbound(msgType ocppj.MessageType, msgID, action string, payload []byte) ([]byte, error) {
+	name := "call"
+	encode, encodeSigned := ocppj.EncodeCall, ocppj.EncodeSignedCall
+	if msgType == ocppj.Send {
+		name = "send"
+		encode, encodeSigned = ocppj.EncodeSend, ocppj.EncodeSignedSend
+	}
+	var (
+		raw []byte
+		err error
+	)
+	if c.cfg.Signer != nil {
+		signed, serr := c.cfg.Signer.SignPayload(action, msgType, payload)
+		if serr != nil {
+			return nil, fmt.Errorf("sign %s: %w", name, serr)
+		}
+		raw, err = encodeSigned(msgID, action, signed)
+	} else {
+		raw, err = encode(msgID, action, payload)
+	}
+	if err != nil {
+		return nil, fmt.Errorf("encode %s: %w", name, err)
+	}
+	return raw, nil
 }

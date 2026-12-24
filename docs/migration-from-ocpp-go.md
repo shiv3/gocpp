@@ -30,8 +30,10 @@ srv := csms.NewServer(
 ```
 
 `cp.WithOCPPGoCompat()` is the same preset for the charge-point client (simulators
-and test rigs written against ocpp-go), minus the keepalive part, which already
-matches.
+and test rigs written against ocpp-go), minus the server-only parts (keepalive,
+duplicate-id handling, idle close, `Shutdown`); it sets validation,
+`WithAnswerInvalidResponses(true)`, the error-code mapper, the message id policy, the
+time encoding and `WithUnlimitedMessageSize()`.
 
 ## What the preset sets
 
@@ -41,6 +43,7 @@ Each one works on its own.
 | Option | Preset value | Needed for |
 |---|---|---|
 | `WithOCPPGoValidation()` | ocpp-go's validation policy (strict, plus what ocpp-go accepts) | rows 1-5, 3b |
+| `WithAnswerInvalidResponses(true)` | an invalid CALLRESULT is answered with a CALLERROR | see "The individual options" |
 | `WithErrorCodeMapper(dispatcher.OCPPGoErrorCodeMapper())` | on | rows 6-11c |
 | `WithMessageIDPolicy(dispatcher.MessageIDDrop)` | drop | row 12 |
 | `WithTimeEncoding(schema.TimeEncoding{UTC: true, Precision: schema.TimePrecisionSeconds})` | UTC, whole seconds | row 13 |
@@ -48,8 +51,8 @@ Each one works on its own.
 | `WithWebSocketReadTimeout(60 * time.Second)` | 60 s idle close | row 14 |
 | `WithAbruptIdleClose()` | idle connection dropped without a close frame | row 14 |
 | `WithDuplicatePolicy(DuplicatePolicyRejectNewAfterUpgrade)` | first connection wins | row 15 |
-| `WithKeepAcceptingAfterShutdown()` | `Shutdown` closes the current connections, upgrades stay accepted | row 18 |
 | `WithUnlimitedMessageSize()` | no inbound size limit | row 16 |
+| `WithKeepAcceptingAfterShutdown()` | `Shutdown` closes the current connections, upgrades stay accepted | row 18 |
 
 ## Differences
 
