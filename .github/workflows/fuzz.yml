@@ -1,7 +1,8 @@
 name: fuzz
-# Short native-fuzzing pass over the parser, validator, typed decoding and the
-# inbound connection path. Not part of every PR: the seed corpora (and any
-# committed testdata/fuzz entries) already run as ordinary tests in CI.
+# Short native-fuzzing pass over the parser, validator, typed decoding, the
+# inbound connection path, the outbound call table and flag parsers. Not part
+# of every PR: the seed corpora (and any committed testdata/fuzz entries)
+# already run as ordinary tests in CI.
 on:
   schedule:
     - cron: "41 3 * * 2"
@@ -28,6 +29,10 @@ jobs:
           - {pkg: ./core/schema, name: FuzzTypedDecode}
           - {pkg: ./core/dispatcher, name: FuzzConnInbound}
           - {pkg: ./core/codec, name: FuzzUnmarshalIntegral}
+          - {pkg: ./core/dispatcher, name: FuzzScanCorruptPrefix}
+          - {pkg: ./core/dispatcher, name: FuzzPendingModel}
+          - {pkg: ./cmd/gocpp-csms/internal/config, name: FuzzIDTokenStatuses}
+          - {pkg: ./cmd/gocpp-csms/internal/config, name: FuzzVersions}
     steps:
       - uses: actions/checkout@v6
       - uses: actions/setup-go@v6
