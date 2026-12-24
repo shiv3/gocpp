@@ -117,6 +117,13 @@ func natsSecurityOptions(cfg config) []nats.Option {
 	return o
 }
 
+// natsLinkUnprotected reports a NATS link with neither TLS nor client
+// authentication: no tls:// URL, CA, credentials or client certificate (a
+// client certificate turns on TLS and authenticates the gateway).
+func natsLinkUnprotected(cfg config) bool {
+	return !strings.Contains(cfg.NATSURL, "tls://") && cfg.NATSCA == "" && cfg.NATSCreds == "" && cfg.NATSCert == ""
+}
+
 // redisTLS builds the TLS configuration of the Redis connection.
 func redisTLS(cfg config) (*tls.Config, error) {
 	tc := &tls.Config{MinVersion: tls.VersionTLS12, ServerName: cfg.RedisSNI}
@@ -171,34 +178,11 @@ func serve(args []string) error {
 		}))
 	wrapped.MustRegister(heldCollector{engine})
 
-	var link gatewayLink
-	var grpcLink *linkgrpc.Gateway
-	switch cfg.Link {
-	case "nats":
-		nopts := natsSecurityOptions(cfg)
-		if !strings.Contains(cfg.NATSURL, "tls://") && cfg.NATSCA == "" && cfg.NATSCreds == "" {
-			log.Warn("the NATS link is neither encrypted nor authenticated: anyone who can reach the server can read every message and send commands; use tls:// with --nats-tls-ca, credentials and subject permissions (docs/gateway.md, security)")
-		}
-		nopts = append(nopts, nats.PingInterval(cfg.LinkKeepalive))
-		nc, err := linknats.Connect(cfg.NATSURL, "gocpp-gateway-"+cfg.ID, nopts...)
-		if err != nil {
-			return err
-		}
-		defer nc.Close()
-		nl, err := linknats.NewGateway(nc, linknats.WithPrefix(cfg.NATSPrefix),
-			linknats.WithRouteObserver(engine), linknats.WithGatewayVersion(cfg.Version), linknats.WithGatewayMetrics(newLinkMetrics(wrapped)),
-			linknats.WithUpstreamWait(cfg.UpstreamWait), linknats.WithAcceptTimeout(cfg.NATSAccept))
-		if err != nil {
-			return err
-		}
-		defer nl.Close()
-		link = nl
-	default:
-		grpcLink = linkgrpc.NewGateway(linkgrpc.WithRouteObserver(engine),
-			linkgrpc.WithGatewayVersion(cfg.Version), linkgrpc.WithGatewayMetrics(newLinkMetrics(wrapped)),
-			linkgrpc.WithUpstreamWait(cfg.UpstreamWait), linkgrpc.WithGatewayWriteLinger(cfg.LinkWriteLinger))
-		link = grpcLink
+	link, grpcLink, closeLink, err := newLink(cfg, log, engine, wrapped)
+	if err != nil {
+		return err
 	}
+	defer closeLink()
 	wrapped.MustRegister(poolCollector{link})
 
 	opts := []csms.Option{
@@ -211,29 +195,9 @@ func serve(args []string) error {
 	if cfg.EdgeHeartbeat {
 		opts = append(opts, csms.WithEdgeHeartbeat())
 	}
-	if cfg.TenantMaxSessions > 0 || cfg.TenantMessageRate > 0 || cfg.TenantInFlightPool > 0 || cfg.TenantMaxInFlight > 0 {
-		tl := csms.TenantLimits{
-			AttrKey:      cfg.TenantAttr,
-			InFlightPool: cfg.TenantInFlightPool,
-			Default: csms.TenantLimit{MaxSessions: cfg.TenantMaxSessions, MessageRate: cfg.TenantMessageRate,
-				MessageBurst: cfg.TenantMessageBurst, MaxInFlight: cfg.TenantMaxInFlight},
-		}
-		if cfg.TenantWeights != "" {
-			tl.Tenants = map[string]csms.TenantLimit{}
-			for _, kv := range strings.Split(cfg.TenantWeights, ",") {
-				name, ws, ok := strings.Cut(strings.TrimSpace(kv), "=")
-				w, err := strconv.ParseFloat(ws, 64)
-				if !ok || err != nil || w <= 0 {
-					return fmt.Errorf("--tenant-weights: %q is not tenant=weight", kv)
-				}
-				l := tl.Default
-				l.Weight = w
-				tl.Tenants[name] = l
-			}
-		}
-		if h := cfg.TenantHeader; h != "" {
-			tl.Resolver = csms.TenantFromRequest(func(r *http.Request) (string, bool) { v := r.Header.Get(h); return v, v != "" })
-		}
+	if tl, ok, err := tenantLimits(cfg); err != nil {
+		return err
+	} else if ok {
 		opts = append(opts, csms.WithTenantLimits(tl))
 	}
 	tapEx, err := newTap(cfg, wrapped, log)
@@ -302,17 +266,9 @@ func serve(args []string) error {
 	lis = csms.RateLimitListener(lis, cfg.AcceptRate*2, cfg.AcceptBurst)
 	wsSrv := &http.Server{Handler: gw.Handler(), ReadHeaderTimeout: 10 * time.Second}
 	if cfg.TLSCert != "" {
-		cert, err := tls.LoadX509KeyPair(cfg.TLSCert, cfg.TLSKey)
+		tc, err := wsTLSConfig(cfg)
 		if err != nil {
 			return err
-		}
-		tc := &tls.Config{Certificates: []tls.Certificate{cert}, MinVersion: tls.VersionTLS12}
-		if cfg.TLSClientCA != "" {
-			pool, err := loadPool(cfg.TLSClientCA)
-			if err != nil {
-				return err
-			}
-			tc.ClientCAs, tc.ClientAuth = pool, tls.VerifyClientCertIfGiven
 		}
 		if cfg.TicketSecret != "" {
 			defer transport.RotateSharedTicketKeys(tc, []byte(cfg.TicketSecret), 0)()
@@ -341,20 +297,7 @@ func serve(args []string) error {
 
 	// Metrics and probes: no secrets and no control, reachable by Prometheus and
 	// the kubelet.
-	mux := http.NewServeMux()
-	mux.Handle("/metrics", promhttp.HandlerFor(reg, promhttp.HandlerOpts{}))
-	mux.HandleFunc("/healthz", func(w http.ResponseWriter, _ *http.Request) { _, _ = w.Write([]byte("ok")) })
-	ready := gw.ReadyHandler()
-	mux.HandleFunc("/readyz", func(w http.ResponseWriter, r *http.Request) {
-		// Ready means: the server wants connections (not draining, under the soft
-		// cap) and a worker is attached to the default pool, so an accepted charger
-		// can be served.
-		if !link.Available("default") {
-			http.Error(w, "no backend attached to the default pool", http.StatusServiceUnavailable)
-			return
-		}
-		ready.ServeHTTP(w, r)
-	})
+	mux := metricsMux(reg, gw, link)
 	metricsSrv := &http.Server{Addr: cfg.Metrics, Handler: mux, ReadHeaderTimeout: 5 * time.Second}
 	go func() {
 		if err := metricsSrv.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
@@ -372,17 +315,9 @@ func serve(args []string) error {
 		return err
 	}
 	if cfg.AdminTLSCert != "" {
-		cert, err := tls.LoadX509KeyPair(cfg.AdminTLSCert, cfg.AdminTLSKey)
+		tc, err := adminTLSConfig(cfg)
 		if err != nil {
 			return err
-		}
-		tc := &tls.Config{Certificates: []tls.Certificate{cert}, MinVersion: tls.VersionTLS12}
-		if cfg.AdminTLSClientCA != "" {
-			pool, err := loadPool(cfg.AdminTLSClientCA)
-			if err != nil {
-				return err
-			}
-			tc.ClientCAs, tc.ClientAuth = pool, tls.RequireAndVerifyClientCert
 		}
 		alis = tls.NewListener(alis, tc)
 	} else if !loopbackAddr(cfg.Admin) {
@@ -400,28 +335,7 @@ func serve(args []string) error {
 
 	// SIGTERM: fail readiness, close sessions at a paced rate (1012, idle first),
 	// then stop. A second signal ends the wait.
-	log.Info("draining", "window", cfg.DrainWindow)
-	dctx, dcancel := context.WithTimeout(context.Background(), cfg.DrainWindow+30*time.Second)
-	defer dcancel()
-	second := make(chan os.Signal, 1)
-	signal.Notify(second, syscall.SIGINT, syscall.SIGTERM)
-	go func() {
-		select {
-		case <-second:
-			dcancel()
-		case <-dctx.Done():
-		}
-	}()
-	if err := gw.Drain(dctx, csms.DrainOptions{Window: cfg.DrainWindow}); err != nil {
-		log.Warn("drain ended with error", "error", err)
-	}
-	_ = gw.Shutdown(dctx)
-	_ = wsSrv.Shutdown(dctx)
-	if gs != nil {
-		gs.GracefulStop()
-	}
-	_ = adminSrv.Shutdown(dctx)
-	_ = metricsSrv.Shutdown(dctx)
+	drainAndStop(cfg, log, gw, wsSrv, gs, adminSrv, metricsSrv)
 	return nil
 }
 
@@ -490,4 +404,146 @@ func startLinkListener(cfg config, link *linkgrpc.Gateway, log *slog.Logger, sto
 		}
 	}()
 	return gs, nil
+}
+
+// newLink builds the link to the processing tier selected by cfg.Link. The
+// returned grpcLink is non-nil only for the gRPC link (it needs a listener); the
+// returned close function releases the NATS connection and link and is safe to
+// call when there is nothing to release.
+func newLink(cfg config, log *slog.Logger, engine *routepolicy.Engine, wrapped prometheus.Registerer) (link gatewayLink, grpcLink *linkgrpc.Gateway, closeFn func(), err error) {
+	if cfg.Link != "nats" {
+		grpcLink = linkgrpc.NewGateway(linkgrpc.WithRouteObserver(engine),
+			linkgrpc.WithGatewayVersion(cfg.Version), linkgrpc.WithGatewayMetrics(newLinkMetrics(wrapped)),
+			linkgrpc.WithUpstreamWait(cfg.UpstreamWait), linkgrpc.WithGatewayWriteLinger(cfg.LinkWriteLinger))
+		return grpcLink, grpcLink, func() {}, nil
+	}
+	nopts := natsSecurityOptions(cfg)
+	if natsLinkUnprotected(cfg) {
+		log.Warn("the NATS link is neither encrypted nor authenticated: anyone who can reach the server can read every message and send commands; use tls:// with --nats-tls-ca, credentials and subject permissions (docs/gateway.md, security)")
+	}
+	nopts = append(nopts, nats.PingInterval(cfg.LinkKeepalive))
+	nc, err := linknats.Connect(cfg.NATSURL, "gocpp-gateway-"+cfg.ID, nopts...)
+	if err != nil {
+		return nil, nil, nil, err
+	}
+	nl, err := linknats.NewGateway(nc, linknats.WithPrefix(cfg.NATSPrefix),
+		linknats.WithRouteObserver(engine), linknats.WithGatewayVersion(cfg.Version), linknats.WithGatewayMetrics(newLinkMetrics(wrapped)),
+		linknats.WithUpstreamWait(cfg.UpstreamWait), linknats.WithAcceptTimeout(cfg.NATSAccept))
+	if err != nil {
+		nc.Close()
+		return nil, nil, nil, err
+	}
+	return nl, nil, func() { nl.Close(); nc.Close() }, nil
+}
+
+// tenantLimits builds the per-tenant limits from the tenant flags; ok is false
+// when none is set.
+func tenantLimits(cfg config) (tl csms.TenantLimits, ok bool, err error) {
+	if cfg.TenantMaxSessions <= 0 && cfg.TenantMessageRate <= 0 && cfg.TenantInFlightPool <= 0 && cfg.TenantMaxInFlight <= 0 {
+		return tl, false, nil
+	}
+	tl = csms.TenantLimits{
+		AttrKey:      cfg.TenantAttr,
+		InFlightPool: cfg.TenantInFlightPool,
+		Default: csms.TenantLimit{MaxSessions: cfg.TenantMaxSessions, MessageRate: cfg.TenantMessageRate,
+			MessageBurst: cfg.TenantMessageBurst, MaxInFlight: cfg.TenantMaxInFlight},
+	}
+	if cfg.TenantWeights != "" {
+		tl.Tenants = map[string]csms.TenantLimit{}
+		for _, kv := range strings.Split(cfg.TenantWeights, ",") {
+			name, ws, found := strings.Cut(strings.TrimSpace(kv), "=")
+			w, perr := strconv.ParseFloat(ws, 64)
+			if !found || perr != nil || w <= 0 {
+				return tl, false, fmt.Errorf("--tenant-weights: %q is not tenant=weight", kv)
+			}
+			l := tl.Default
+			l.Weight = w
+			tl.Tenants[name] = l
+		}
+	}
+	if h := cfg.TenantHeader; h != "" {
+		tl.Resolver = csms.TenantFromRequest(func(r *http.Request) (string, bool) { v := r.Header.Get(h); return v, v != "" })
+	}
+	return tl, true, nil
+}
+
+// wsTLSConfig builds the TLS configuration of the WebSocket listener.
+func wsTLSConfig(cfg config) (*tls.Config, error) {
+	cert, err := tls.LoadX509KeyPair(cfg.TLSCert, cfg.TLSKey)
+	if err != nil {
+		return nil, err
+	}
+	tc := &tls.Config{Certificates: []tls.Certificate{cert}, MinVersion: tls.VersionTLS12}
+	if cfg.TLSClientCA != "" {
+		pool, err := loadPool(cfg.TLSClientCA)
+		if err != nil {
+			return nil, err
+		}
+		tc.ClientCAs, tc.ClientAuth = pool, tls.VerifyClientCertIfGiven
+	}
+	return tc, nil
+}
+
+// adminTLSConfig builds the TLS configuration of the admin listener.
+func adminTLSConfig(cfg config) (*tls.Config, error) {
+	cert, err := tls.LoadX509KeyPair(cfg.AdminTLSCert, cfg.AdminTLSKey)
+	if err != nil {
+		return nil, err
+	}
+	tc := &tls.Config{Certificates: []tls.Certificate{cert}, MinVersion: tls.VersionTLS12}
+	if cfg.AdminTLSClientCA != "" {
+		pool, err := loadPool(cfg.AdminTLSClientCA)
+		if err != nil {
+			return nil, err
+		}
+		tc.ClientCAs, tc.ClientAuth = pool, tls.RequireAndVerifyClientCert
+	}
+	return tc, nil
+}
+
+// metricsMux serves /metrics, /healthz and /readyz: no secrets and no control,
+// reachable by Prometheus and the kubelet.
+func metricsMux(reg *prometheus.Registry, gw *csms.Server, link gatewayLink) *http.ServeMux {
+	mux := http.NewServeMux()
+	mux.Handle("/metrics", promhttp.HandlerFor(reg, promhttp.HandlerOpts{}))
+	mux.HandleFunc("/healthz", func(w http.ResponseWriter, _ *http.Request) { _, _ = w.Write([]byte("ok")) })
+	ready := gw.ReadyHandler()
+	mux.HandleFunc("/readyz", func(w http.ResponseWriter, r *http.Request) {
+		// Ready means: the server wants connections (not draining, under the soft
+		// cap) and a worker is attached to the default pool, so an accepted charger
+		// can be served.
+		if !link.Available("default") {
+			http.Error(w, "no backend attached to the default pool", http.StatusServiceUnavailable)
+			return
+		}
+		ready.ServeHTTP(w, r)
+	})
+	return mux
+}
+
+// drainAndStop drains the gateway for cfg.DrainWindow, then shuts every server
+// down. A second SIGINT/SIGTERM cuts the drain short.
+func drainAndStop(cfg config, log *slog.Logger, gw *csms.Server, wsSrv *http.Server, gs *grpc.Server, adminSrv, metricsSrv *http.Server) {
+	log.Info("draining", "window", cfg.DrainWindow)
+	dctx, dcancel := context.WithTimeout(context.Background(), cfg.DrainWindow+30*time.Second)
+	defer dcancel()
+	second := make(chan os.Signal, 1)
+	signal.Notify(second, syscall.SIGINT, syscall.SIGTERM)
+	go func() {
+		select {
+		case <-second:
+			dcancel()
+		case <-dctx.Done():
+		}
+	}()
+	if err := gw.Drain(dctx, csms.DrainOptions{Window: cfg.DrainWindow}); err != nil {
+		log.Warn("drain ended with error", "error", err)
+	}
+	_ = gw.Shutdown(dctx)
+	_ = wsSrv.Shutdown(dctx)
+	if gs != nil {
+		gs.GracefulStop()
+	}
+	_ = adminSrv.Shutdown(dctx)
+	_ = metricsSrv.Shutdown(dctx)
 }

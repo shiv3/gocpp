@@ -87,10 +87,10 @@ Entry criteria: capacity so that `G-1` gateways hold the fleet, PDB
    canary is about `X x (G-1)` reconnects, all paced at `--rate` and admitted
    through the gateways' accept limiter.
 4. **Observe** for the soak time, comparing canary and stable (every gateway metric
-   carries `gateway_id` and `gateway_version`): `gocpp_gateway_accepts_total{result}`,
-   `closes_total{code,cause}`, `session_duration_seconds`, `claims_total`,
-   `upstream_requests_total{outcome}`, `link_attach_total`, the probe sidecar's
-   `gocpp_probe_runs_total{result}`. Gates: handshake error ratio not above stable
+   carries `gateway_id` and `gateway_version`): `gocpp_accepts_total{result}`,
+   `gocpp_closes_total{version,code,cause}`, `gocpp_session_duration_seconds`,
+   `gocpp_gateway_upstream_requests_total{outcome}`, `gocpp_gateway_link_attach_total`,
+   the probe sidecar's `gocpp_probe_runs_total{result}`. Gates: handshake error ratio not above stable
    + 0.5 pp; abnormal closes not above 1.5x stable; no charger reconnecting more
    than 3 times in 10 minutes; zero registry corrections after the fill settles.
 5. **Complete.** Lower `partition` one ordinal at a time (each step is an ordinary
@@ -123,7 +123,7 @@ both.
 
 If the labels a release selects on live in a system the backend does not own, run
 the gateways with `--attr-source-url https://labels.internal/v1/chargers/{cpid}`
-(a JSON object of strings; 404 = none; `--attr-source-token` for a bearer token) or
+(a JSON object of strings; 404 = none; `--attr-source-token-file`, or `GOCPP_GATEWAY_ATTR_SOURCE_TOKEN`, for a bearer token) or
 `--attr-source-file labels.yaml`. The attributes appear on every session as
 `ext.<key>` (`--attr-source-timeout`, default 200 ms at connect; a failure means no
 external attributes and is counted in `gocpp_gateway_attr_source_total{result}`;
@@ -163,11 +163,14 @@ stages:
 interval: 1m               # evaluation period
 window: 5m                 # metric window (shorter right after a stage starts)
 fail_evaluations: 1        # consecutive failing evaluations that roll back
+converge_timeout: 30s      # roll back if a gateway is still behind after this long
+# canary_pool / stable_pool: the pools compared; default: the rule's pool and the policy's default pool
 gates:                     # defaults shown
   min_requests: 500        # fewer canary requests than this: no decision
   max_failed_delta: 0.005  # failed ratio (timeout, stream_broken, InternalError) <= stable + 0.5 pp
   max_code_share_delta: 0.01   # no CALLERROR code more than 1 pp above its stable share
   max_p99_ratio: 1.5       # canary p99 upstream latency <= 1.5 x stable
+  max_p99: 0               # absolute p99 budget (a duration such as 50ms); 0 = none
   late_orphan: false       # opt in: late_replies / orphan_results per request <= stable + max_late_orphan_delta
   max_late_orphan_delta: 0.001
   checks:                  # application queries (Prometheus only), each must stay <= max
@@ -217,4 +220,4 @@ Before: entry criteria met; canary pool attached everywhere; every gateway
 
 After: the rule removed or promoted; `partition: 0`; no soft cap anywhere
 (`gocppctl gateway status --live`: `soft_max=0`); sessions balanced
-(`gocppctl gateway rebalance --dry-run` prints nothing to do).
+(`gocppctl gateway rebalance --dry-run` prints `balanced: every gateway is within tolerance`).
