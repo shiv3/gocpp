@@ -15,13 +15,25 @@ import (
 // With SerializeOutboundCalls (the default) the call first waits its turn for the
 // connection's single outstanding-CALL slot; CallTimeout starts only once it
 // owns the slot, and the wait is bounded by ctx (and ocppj.ErrQueueFull when too
-// many calls already wait).
+// many calls already wait). If ctx ends after the CALL was sent, DoCall returns
+// ctx's error at once but the slot stays taken until the peer answers or
+// CallTimeout elapses: OCPP-J 1.6 §4.1.1 and OCPP 2.0.1 Part 4 §4.1.1 allow the
+// next CALL only once the previous one has been responded to or has timed out.
 func DoCall(ctx context.Context, c *Conn, action string, reqPayload []byte) ([]byte, error) {
 	return c.call(ctx, action, reqPayload, true)
 }
 
-// call implements DoCall. With acquire false the caller already owns the slot.
+// call implements DoCall. With acquire false the caller already owns the slot
+// and hands it to call, which releases it (serialized mode only).
 func (c *Conn) call(ctx context.Context, action string, reqPayload []byte, acquire bool) (_ []byte, err error) {
+	// holdSlot: this call is responsible for releasing the slot. It stays true
+	// until the slot is handed to holdSlotUntilAnswered.
+	holdSlot := !acquire && c.cfg.SerializeOutboundCalls
+	defer func() {
+		if holdSlot {
+			c.slot.release()
+		}
+	}()
 	if !c.beginCall() {
 		return nil, ocppj.ErrGatewayDraining
 	}
@@ -43,7 +55,7 @@ func (c *Conn) call(ctx context.Context, action string, reqPayload []byte, acqui
 		if err := c.acquireSlot(ctx); err != nil {
 			return nil, err
 		}
-		defer c.slot.release()
+		holdSlot = true
 	}
 
 	pc := &pendingCall{
@@ -63,7 +75,11 @@ func (c *Conn) call(ctx context.Context, action string, reqPayload []byte, acqui
 		return nil, fmt.Errorf("call %s: %w", msgID, ocppj.ErrDuplicateMessageID)
 	}
 	c.cfg.Metrics.PendingDelta(1)
+	handedOff := false
 	defer func() {
+		if handedOff {
+			return
+		}
 		c.pending.remove(msgID)
 		c.cfg.Metrics.PendingDelta(-1)
 	}()
@@ -87,8 +103,28 @@ func (c *Conn) call(ctx context.Context, action string, reqPayload []byte, acqui
 	case <-c.ctx.Done():
 		return nil, context.Cause(c.ctx)
 	case <-ctx.Done():
+		if holdSlot && c.holdSlotUntilAnswered(pc) {
+			holdSlot, handedOff = false, true
+		}
 		return nil, ctx.Err()
 	}
+}
+
+// holdSlotUntilAnswered keeps the outstanding-CALL slot and the pending entry
+// of a sent CALL whose caller has given up, until the peer answers (the answer
+// is dropped), CallTimeout fires or the connection ends; then it cleans up and
+// releases the slot. It reports false, doing nothing, when the connection is
+// already closing (the caller then cleans up itself).
+func (c *Conn) holdSlotUntilAnswered(pc *pendingCall) bool {
+	return c.goBG(func() {
+		select {
+		case <-pc.respCh:
+		case <-c.ctx.Done():
+		}
+		c.pending.remove(pc.msgID)
+		c.cfg.Metrics.PendingDelta(-1)
+		c.slot.release()
+	})
 }
 
 // maybeSendResultError notifies the peer that the CALLRESULT it sent could not
