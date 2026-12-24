@@ -5,11 +5,15 @@ import "time"
 const (
 	defaultChannelPrefix  = "gocpp:router"
 	defaultRequestTimeout = 30 * time.Second
+	// defaultMaxConcurrent bounds the remote requests one instance serves at
+	// the same time.
+	defaultMaxConcurrent = 256
 )
 
 type config struct {
 	channelPrefix  string
 	requestTimeout time.Duration
+	maxConcurrent  int
 	newID          func() string
 }
 
@@ -17,6 +21,7 @@ func defaultConfig() config {
 	return config{
 		channelPrefix:  defaultChannelPrefix,
 		requestTimeout: defaultRequestTimeout,
+		maxConcurrent:  defaultMaxConcurrent,
 		newID:          randomID,
 	}
 }
@@ -38,6 +43,17 @@ func WithChannelPrefix(prefix string) Option {
 func WithRequestTimeout(timeout time.Duration) Option {
 	return func(c *config) {
 		c.requestTimeout = timeout
+	}
+}
+
+// WithMaxConcurrentRequests bounds the remote requests ServeRemote runs at the
+// same time (default 256). At the bound, ServeRemote stops reading the request
+// channel until a running request finishes. n < 1 keeps the default.
+func WithMaxConcurrentRequests(n int) Option {
+	return func(c *config) {
+		if n >= 1 {
+			c.maxConcurrent = n
+		}
 	}
 }
 
