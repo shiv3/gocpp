@@ -9,6 +9,8 @@ package hosted
 
 import (
 	"crypto/rand"
+	"crypto/sha256"
+	"crypto/subtle"
 	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
@@ -16,6 +18,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"sync"
@@ -45,6 +48,27 @@ var (
 // bcryptCost is the cost of the stored password hashes (lowered in tests).
 var bcryptCost = bcrypt.DefaultCost
 
+// compareHash is bcrypt.CompareHashAndPassword (replaced in tests).
+var compareHash = bcrypt.CompareHashAndPassword
+
+// maxConcurrentHashes bounds the bcrypt comparisons Verify runs at once: one
+// costs tens of milliseconds of CPU, and every failed upgrade attempt of a
+// registered id needs one.
+var maxConcurrentHashes = max(1, runtime.GOMAXPROCS(0)/2)
+
+// hashSlots holds the running bcrypt comparisons.
+var hashSlots = make(chan struct{}, maxConcurrentHashes)
+
+// verified is a password a charge point was last verified with: its SHA-256
+// and the stored hash it matched. A reconnect with the same password is then
+// checked without bcrypt (the passwords are server-generated, 32 random
+// characters, so a fast hash of a known-good one is no weaker); a rotated or
+// deleted registration no longer matches the stored hash.
+type verified struct {
+	passwordHash string
+	sum          [sha256.Size]byte
+}
+
 // Registration is a registered charge point as stored (no password).
 type Registration struct {
 	CPID              string    `json:"cpId"`
@@ -72,6 +96,9 @@ type Registry struct {
 	id    string
 	cps   map[string]Registration
 	clock func() time.Time
+
+	vmu      sync.Mutex
+	verified map[string]verified // cpId -> last good password
 }
 
 // Open loads the registry from path ("" = in memory only). A missing file
@@ -269,9 +296,31 @@ func (r *Registry) Lookup(cpID string) (Registration, bool) {
 func (r *Registry) Verify(cpID, password string) bool {
 	reg, ok := r.Lookup(cpID)
 	if !ok {
+		r.vmu.Lock()
+		delete(r.verified, cpID)
+		r.vmu.Unlock()
 		return false
 	}
-	return bcrypt.CompareHashAndPassword([]byte(reg.PasswordHash), []byte(password)) == nil
+	sum := sha256.Sum256([]byte(password))
+	r.vmu.Lock()
+	v, cached := r.verified[cpID]
+	r.vmu.Unlock()
+	if cached && v.passwordHash == reg.PasswordHash && subtle.ConstantTimeCompare(v.sum[:], sum[:]) == 1 {
+		return true
+	}
+	hashSlots <- struct{}{}
+	err := compareHash([]byte(reg.PasswordHash), []byte(password))
+	<-hashSlots
+	if err != nil {
+		return false
+	}
+	r.vmu.Lock()
+	if r.verified == nil {
+		r.verified = map[string]verified{}
+	}
+	r.verified[cpID] = verified{passwordHash: reg.PasswordHash, sum: sum}
+	r.vmu.Unlock()
+	return true
 }
 
 // commit persists the next state, then makes it current. Callers hold mu.

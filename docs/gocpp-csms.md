@@ -210,8 +210,14 @@ on the command line wins. An environment value that does not parse is a usage er
 | `--drain-timeout` | `30s` | on SIGTERM, time to close charge point connections |
 | `--command-timeout` | `30s` | timeout of a CSMS-initiated command |
 | `--boot-interval` | `300` | `interval` of BootNotification answers |
+| `--max-active-transactions` | `100000` | active transactions kept over all charge points (0 = unlimited); beyond it the least recently updated one is ended with `stoppedReason` `Evicted` |
 | `--schema` | `strict` | validation of charge point messages: `strict`, `tolerant`, `lenient`, `off` |
 | `--id-token-statuses` | empty | `token=status` list answered instead of `Accepted`, see "Answers to the charge point" |
+| `--id-token-groups` | empty | `token=group` list answered as `parentIdTag` / `groupIdToken`, see "Answers to the charge point" |
+| `--id-token-evses` | empty | `token=evses` list restricting tokens to EVSEs (2.x), see "Answers to the charge point" |
+| `--data-transfer-vendors` | empty | vendorIds (and messageIds) whose DataTransfer is `Accepted`, see "Answers to the charge point" |
+| `--tariff-per-kwh` | empty | price per kWh for `totalCost` in 2.x TransactionEvent `Ended` answers, see "Answers to the charge point" |
+| `--boot-statuses` | empty | `cpId=Pending[:N]` / `cpId=Rejected[:N]` BootNotification answers, see "Answers to the charge point" |
 | `--record` | `false` | NDJSON frame lines on stdout (format of the legacy mode) |
 | `--announce` | `false` | `E2E_CSMS_PORTS {"ocpp":N,"http":N}` as the first stdout line |
 
@@ -244,13 +250,14 @@ Basic Auth and the certificate check can be combined; both must pass.
 Every action a charge point may send in its version is answered with a schema-valid
 answer that accepts it, except where noted (DataTransfer, `--id-token-statuses`):
 
-- BootNotification `Accepted` with `--boot-interval` and `currentTime`; Heartbeat
-  `currentTime`.
+- BootNotification `Accepted` with `--boot-interval` and `currentTime` (see
+  `--boot-statuses` below); Heartbeat `currentTime`.
 - Authorize: `Accepted` (`idTagInfo` in 1.6, `idTokenInfo` in 2.x), see
   `--id-token-statuses` below.
 - DataTransfer: `{"status":"UnknownVendorId"}` in all three versions. This CSMS
   implements no vendor, and the specification asks for that status when the recipient
   has no implementation for the vendorId (1.6 4.3; 2.0.1 and 2.1 P02, DataTransferStatusEnumType).
+  `--data-transfer-vendors` below names vendors that are answered otherwise.
 - SignCertificate, GetCertificateStatus, NotifyEVChargingNeeds,
   NotifyEVChargingSchedule, RequestBatterySwap, PullDynamicScheduleUpdate:
   `{"status":"Accepted"}`. Get15118EVCertificate: `Failed` (an EXI installation
@@ -300,6 +307,121 @@ usual. It is the station that stops it (1.6 3.5.4, `StopTransactionOnInvalidId`)
 its StopTransaction then pairs with the stored transaction. A 2.x TransactionEvent with
 a refused token is likewise recorded as the event it is.
 
+#### `--id-token-groups`
+
+A comma-separated list `token=group` (environment `GOCPP_CSMS_ID_TOKEN_GROUPS`), for
+example `TAG-A=FAMILY,TAG-B=FAMILY`. Default empty: no group is answered, as before.
+A listed token gets its group wherever an `idTagInfo` or `idTokenInfo` is answered for it
+(the same three places as `--id-token-statuses`):
+
+- 1.6: `idTagInfo.parentIdTag` (1.6 3.10 Parent idTag),
+- 2.x: `idTokenInfo.groupIdToken` = `{"idToken":"<group>","type":"Central"}` (type
+  `Central` as 2.0.1 C09.FR.13 recommends).
+
+The status is still `Accepted` or the one `--id-token-statuses` lists for the token, so a
+group can be combined with a refusal (2.0.1 C09.FR.11: a token of the same group that is
+not `Accepted` must not stop the transaction). Tokens match case-insensitively, as in
+`--id-token-statuses`; the group is answered as written. A group is 1 to 36 characters
+(2.0.1 IdTokenType.idToken); on a 1.6 connection a group longer than 20 characters (the
+1.6 IdToken length) is left out so the answer stays schema-valid. Start-up fails (exit 2)
+on an entry without `=`, an empty entry, token or group, a longer group, or a token
+listed twice.
+
+With it a client can check the CSMS side of 2.0.1 C01.FR.06, C09.FR.02, C09.FR.09 and
+C09.FR.12 (the answer carries the token's group) and drive the station side of C09 and of
+1.6 3.10 (stop a transaction with another token of the same group).
+
+#### `--id-token-evses`
+
+A comma-separated list `token=evses` (environment `GOCPP_CSMS_ID_TOKEN_EVSES`), `evses`
+being EVSE ids joined by `+` or the word `none`, for example
+`TAG-E1=1,TAG-E12=1+2,TAG-NONE=none`. Default empty: every token is allowed on every EVSE
+and no `evseId` is answered, as before. On 2.0.1 and 2.1 connections, wherever an
+`idTokenInfo` is answered for a listed token (Authorize, TransactionEvent with an
+`idToken`):
+
+- EVSE ids: `idTokenInfo.evseId` is that list, in the order given (2.0.1 C01.FR.20); the
+  status is unchanged.
+- `none`: status `NotAtThisLocation` and no `evseId` (2.0.1 C01.FR.22).
+- Unlisted: no `evseId` (2.0.1 C01.FR.19, allowed on any EVSE).
+
+A status `--id-token-statuses` lists for the same token wins over `NotAtThisLocation`.
+2.0.1 C01.FR.18 (valid token, but not for the type of EVSE the station has) is answered
+with `--id-token-statuses TAG=NotAllowedTypeEVSE`. 1.6 has no EVSE restriction in
+`idTagInfo`: 1.6 connections ignore this list. Tokens match case-insensitively; EVSE ids
+are integers of at least 1 (EVSE 0 is the whole station). Start-up fails (exit 2) on an
+entry without `=`, an empty entry or token, a value that is neither `none` nor ids, an id
+listed twice, or a token listed twice.
+
+With it a client can check the CSMS side of 2.0.1 C01.FR.19, C01.FR.20 and C01.FR.22, and
+drive the station side of C01.FR.21 (charging only on the EVSEs in the answer).
+
+#### `--data-transfer-vendors`
+
+A comma-separated list of vendorIds, each optionally followed by `=` and messageIds
+joined by `+` (environment `GOCPP_CSMS_DATA_TRANSFER_VENDORS`), for example
+`com.example,org.acme=Ping+Status`. Default empty: every DataTransfer is answered
+`UnknownVendorId`, as before. A DataTransfer from a charge point is answered
+
+- `UnknownVendorId` when its `vendorId` is not listed (2.0.1 P02.FR.06, 1.6 4.3),
+- `Accepted` when the vendor is listed without messageIds (any or no `messageId`),
+- `Accepted` when the vendor is listed with messageIds and the request's `messageId` is
+  one of them,
+- `UnknownMessageId` when the vendor is listed with messageIds and the request's
+  `messageId` is another one or absent (2.0.1 P02.FR.07, 1.6 4.3 "messageId mismatch (if
+  used)").
+
+No `data` is answered. On 1.6 connections ids are compared case-insensitively (vendorId is
+a CiString255Type, messageId a CiString50Type); on 2.x exactly (string). Start-up fails
+(exit 2) on an empty entry, an empty or too long vendorId (255) or messageId (50), or two
+vendorIds or two messageIds of one vendor that differ only in case.
+
+With it a client can tell the two refusals apart: it can check the CSMS side of 2.0.1
+P02.FR.06 and P02.FR.07 (and 1.6 4.3) for its own DataTransfer messages.
+
+#### `--boot-statuses`
+
+A comma-separated list `cpId=Pending` or `cpId=Rejected`, each optionally followed by `:N`
+(environment `GOCPP_CSMS_BOOT_STATUSES`), for example `CP1=Pending:1,CP2=Rejected`.
+Default empty: every BootNotification is `Accepted`, as before. A listed charge point
+(id matched exactly) gets that status, with `--boot-interval` and `currentTime`, in its
+BootNotification answers: in every one, or with `:N` in the first N (counted per charge
+point id since the process started), after which it is `Accepted`. `CP1=Pending:1` is
+the "Pending first, Accepted on the next boot" precondition of the 2.0.1 Pending test
+cases.
+
+After a listed 2.0.1 / 2.1 charge point was answered `Pending` or `Rejected`, and until a
+later BootNotification of it is answered `Accepted`, every CALL from it other than
+BootNotification gets the CALLERROR `SecurityError` (2.0.1 B02.FR.09 for Pending,
+B03.FR.07 for Rejected). While `Pending` the exception of B02.FR.09 applies: a message the
+CSMS triggered is answered as usual. Triggered means: after a TriggerMessage was sent to
+the charge point (through `POST /command` or an extension), the `requestedMessage` action
+(`SignCertificate` for the `Sign...Certificate` values); after a GetBaseReport or
+GetReport, NotifyReport. These stay allowed until the next BootNotification. A trigger
+counts once its frame is written, so a station that answers within microseconds could in
+theory race it. A 2.1 SEND gets no CALLERROR (it has no answer). Nothing is closed while
+Pending (B02.FR.06).
+
+The CSMS itself initiates nothing towards a Pending or Rejected charge point, but the
+control API sends what it is asked to, so a test can still drive a station or check its
+side (2.0.1 B02.FR.01, B02.FR.05, B03.FR.08, the TriggerMessage of the Pending/Rejected
+test cases).
+
+1.6 connections get the Pending or Rejected answer (1.6 4.2), but their other CALLs are
+answered as usual: 1.6 4.2 forbids the Charge Point to send them and defines no Central
+System answer for when it does.
+
+With `--controller-boot-policy` (controller profile) also set, a charge point the boot
+policy does not know gets the controller's `Pending`, which `--boot-statuses` neither
+changes nor gates; a known one gets the normal answer, `--boot-statuses` included.
+Start-up fails (exit 2) on an entry without `=`, an
+empty entry or id, a status other than `Pending` or `Rejected` (spelled exactly), a count
+below 1, or an id listed twice.
+
+With it a client can check the CSMS side of 2.0.1 B02.FR.09 and B03.FR.07, and drive the
+station side of B02 and B03 (interval and retry B02.FR.04, B02.FR.08, B03.FR.02,
+B03.FR.06) and of 1.6 4.2.
+
 Transactions are tracked per charge point and connector:
 
 - 1.6 StartTransaction gets a `transactionId` from a process-wide counter (1, 2, ...)
@@ -311,6 +433,29 @@ Transactions are tracked per charge point and connector:
   transaction with the charge point's `transactionInfo` (id, charging state, stopped
   reason, `seqNo`, EVSE and connector, energy register); the answer carries
   `idTokenInfo` `Accepted` when the event has an `idToken`, otherwise `{}`.
+
+#### `--tariff-per-kwh`
+
+A price per kWh (environment `GOCPP_CSMS_TARIFF_PER_KWH`), for example `0.25`, or `0` for
+free transactions. Default empty: no `totalCost` is answered, as before. When set, the
+answer to a 2.0.1 / 2.1 TransactionEvent `Ended` carries `totalCost` (2.0.1 I03.FR.02):
+
+- price `0`: `totalCost` `0.00` (2.0.1 I03.FR.04: a free transaction is 0.00, an
+  omitted totalCost does not mean free), with or without meter values;
+- any other price: the energy between the first and the last
+  `Energy.Active.Import.Register` reading the store has for the transaction (`meterStart`
+  and `meterStop` in `GET /transactions`) in kWh times the price, rounded to two decimals
+  and written with two decimals (`3.70`). Without both readings (or with a last reading
+  below the first) the cost is not known and `totalCost` is left out.
+
+`Started` and `Updated` answers get no `totalCost` (no running cost; the 2.0.1 schema
+allows the field only once charging has ended). 1.6 has no `totalCost`: 1.6 answers are
+unchanged. The value is in whatever currency the station is configured with
+(`Currency`); this CSMS does not set it. Start-up fails (exit 2) on a value that is not a
+finite number of at least 0.
+
+With it a client can check the CSMS side of 2.0.1 I03.FR.02 and I03.FR.04, and drive the
+station side of I03.FR.03 (display the total cost).
 
 ### Control API
 
@@ -339,8 +484,8 @@ charge point answered with a CALLERROR).
   200 `{"ok":false,"error":..,"errorCode":..}` for a CALLERROR, or `ok:false` without
   `errorCode` for a timeout or a dropped connection.
 - `GET /connections` - `[{"cpId","version","subprotocol","remoteAddr"}]`.
-- `GET /transactions[?cpId=X][&active=true]` - the transaction store (active ones and
-  the last 1000 ended ones), ordered by creation.
+- `GET /transactions[?cpId=X][&active=true]` - the transaction store (active ones, at
+  most `--max-active-transactions`, and the last 1000 ended ones), ordered by creation.
 
 ### Shutdown
 
@@ -458,6 +603,11 @@ GetCompositeSchedule and returns the charge point's answer.
 - Boot policy (`--controller-boot-policy`): answer BootNotification `Pending` (interval
   `--controller-boot-pending-interval`, default 30 s) for every charge point not in
   `--controller-known-cps` (comma separated). Known ones get the normal answer.
+  With `--controller-known-from-registry` (needs `--hosted`) a charge point that is
+  registered in the hosted registry at the time of its BootNotification is known too, so
+  registrations added or deleted through `/registrations` take effect at once. Without
+  the flag only `--controller-known-cps` counts. The flag is refused at start without
+  `--controller-boot-policy` or without `--hosted`.
 - Lenient parsing: `--lenient-empty-numbers`, `--lenient-missing-charging-rate-unit`,
   `--lenient-vendor-measurands` and `--lenient-time-location ZONE` map to the library's
   lenient options and switch the schema mode to lenient (they win over `--schema`);
@@ -541,8 +691,13 @@ arrives before that is logged before the CALL it answers, and then carries no `a
 CALL it answers; `payload` (CALL, CALLRESULT, SEND), `errorCode`, `errorDescription`
 and `errorDetails` (errors) follow the frame; a frame that is not an OCPP-J array is
 kept as text in `raw`; `writeError` marks an outbound frame that failed to be written.
-Credentials a CSMS sends are masked as `***`: the 1.6 `AuthorizationKey` of
-ChangeConfiguration and the 2.x `BasicAuthPassword` of SetVariables. HTTP headers
+Credentials are masked as `***`: the 1.6 `AuthorizationKey` (ChangeConfiguration,
+and its value in a GetConfiguration answer); the 2.x secret variables
+`BasicAuthPassword`, `VpnPassword`, `VpnKey`, `ApnPassword` and `SimPin` in
+SetVariables, GetVariables answers and NotifyReport; and the SetNetworkProfile
+`connectionData` fields `basicAuthPassword` (2.1), `vpn.password`, `vpn.key`,
+`apn.apnPassword` and `apn.simPin`. A signed 2.1 frame (`<Action>-Signed`) of one
+of these actions has its whole payload replaced by `"***"`. HTTP headers
 (Authorization included) are never logged.
 
 - `GET /messages?cp=&action=&direction=&since=&limit=` - matching entries, oldest

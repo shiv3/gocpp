@@ -2,9 +2,13 @@ package config
 
 import (
 	"flag"
+	"fmt"
 	"io"
+	"strings"
 	"testing"
 	"time"
+
+	"github.com/shiv3/gocpp/cmd/gocpp-csms/internal/txn"
 )
 
 func parse(t *testing.T, env map[string]string, args ...string) (*Config, error) {
@@ -95,5 +99,155 @@ func TestIDTokenStatuses(t *testing.T) {
 	}
 	if _, err := parse(t, map[string]string{"GOCPP_CSMS_ID_TOKEN_STATUSES": "T=Bogus"}); err == nil {
 		t.Error("bad env value accepted")
+	}
+}
+
+func TestIDTokenGroups(t *testing.T) {
+	c, err := parse(t, nil)
+	if err != nil || len(c.IDTokenGroups) != 0 {
+		t.Fatalf("default: %v %v", c.IDTokenGroups, err)
+	}
+	c, err = parse(t, nil, "--id-token-groups", "TAG-A=Family, tag-b=Family,X=Y=G1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := map[string]string{"tag-a": "Family", "tag-b": "Family", "x=y": "G1"}
+	if len(c.IDTokenGroups) != len(want) {
+		t.Fatalf("got %v", c.IDTokenGroups)
+	}
+	for k, v := range want {
+		if c.IDTokenGroups[k] != v {
+			t.Errorf("%s = %q, want %q", k, c.IDTokenGroups[k], v)
+		}
+	}
+	c, err = parse(t, map[string]string{"GOCPP_CSMS_ID_TOKEN_GROUPS": "T=G"})
+	if err != nil || c.IDTokenGroups["t"] != "G" {
+		t.Fatalf("env: %v %v", c, err)
+	}
+	long := strings.Repeat("g", 37)
+	for _, bad := range []string{"T", "=G", "T=", "T=" + long, "T=G,", "T=G,t=H", "T=G,,U=H"} {
+		if _, err := parse(t, nil, "--id-token-groups", bad); err == nil {
+			t.Errorf("%q: no error", bad)
+		}
+	}
+	if _, err := parse(t, nil, "--id-token-groups", "T="+strings.Repeat("g", 36)); err != nil {
+		t.Errorf("36 characters: %v", err)
+	}
+}
+
+func TestMaxActiveTransactions(t *testing.T) {
+	c, err := parse(t, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if c.MaxActiveTransactions != txn.DefaultMaxActive {
+		t.Fatalf("default %d", c.MaxActiveTransactions)
+	}
+	c, err = parse(t, map[string]string{"GOCPP_CSMS_MAX_ACTIVE_TRANSACTIONS": "0"})
+	if err != nil || c.MaxActiveTransactions != 0 {
+		t.Fatalf("env: %v %d", err, c.MaxActiveTransactions)
+	}
+	if _, err := parse(t, nil, "--max-active-transactions", "-1"); err == nil {
+		t.Fatal("negative accepted")
+	}
+}
+
+func TestIDTokenEVSEs(t *testing.T) {
+	c, err := parse(t, nil)
+	if err != nil || len(c.IDTokenEVSEs) != 0 {
+		t.Fatalf("default: %v %v", c.IDTokenEVSEs, err)
+	}
+	c, err = parse(t, nil, "--id-token-evses", "TAG-E1=1, tag-e12=2+1,TAG-NONE=none")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := fmt.Sprint(c.IDTokenEVSEs); got != "map[tag-e1:[1] tag-e12:[2 1] tag-none:[]]" {
+		t.Fatalf("got %s", got)
+	}
+	c, err = parse(t, map[string]string{"GOCPP_CSMS_ID_TOKEN_EVSES": "T=3"})
+	if err != nil || fmt.Sprint(c.IDTokenEVSEs["t"]) != "[3]" {
+		t.Fatalf("env: %v %v", c, err)
+	}
+	for _, bad := range []string{"T", "=1", "T=", "T=0", "T=-1", "T=a", "T=1+", "T=1+1", "T=None", "T=1,", "T=1,t=2", "T=1,,U=2"} {
+		if _, err := parse(t, nil, "--id-token-evses", bad); err == nil {
+			t.Errorf("%q: no error", bad)
+		}
+	}
+}
+
+func TestDataTransferVendors(t *testing.T) {
+	c, err := parse(t, nil)
+	if err != nil || len(c.DataTransferVendors) != 0 {
+		t.Fatalf("default: %v %v", c.DataTransferVendors, err)
+	}
+	c, err = parse(t, nil, "--data-transfer-vendors", "com.example, org.Acme=Ping+status ")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := fmt.Sprint(c.DataTransferVendors); got != "map[com.example:[] org.Acme:[Ping status]]" {
+		t.Fatalf("got %s", got)
+	}
+	c, err = parse(t, map[string]string{"GOCPP_CSMS_DATA_TRANSFER_VENDORS": "v=m"})
+	if err != nil || fmt.Sprint(c.DataTransferVendors) != "map[v:[m]]" {
+		t.Fatalf("env: %v %v", c, err)
+	}
+	for _, bad := range []string{"=m", "v=", "v=m+", "v,", ",v", "v,V", "v=m+M", strings.Repeat("v", 256), "v=" + strings.Repeat("m", 51)} {
+		if _, err := parse(t, nil, "--data-transfer-vendors", bad); err == nil {
+			t.Errorf("%q: no error", bad)
+		}
+	}
+}
+
+func TestTariffPerKWh(t *testing.T) {
+	c, err := parse(t, nil)
+	if err != nil || c.TariffPerKWh != nil {
+		t.Fatalf("default: %v %v", c.TariffPerKWh, err)
+	}
+	for _, tc := range []struct {
+		in   string
+		want float64
+	}{{"0", 0}, {"0.25", 0.25}, {" 3 ", 3}} {
+		c, err = parse(t, nil, "--tariff-per-kwh", tc.in)
+		if err != nil || c.TariffPerKWh == nil || *c.TariffPerKWh != tc.want {
+			t.Errorf("%q: %v %v", tc.in, c, err)
+		}
+	}
+	c, err = parse(t, map[string]string{"GOCPP_CSMS_TARIFF_PER_KWH": "0.5"})
+	if err != nil || c.TariffPerKWh == nil || *c.TariffPerKWh != 0.5 {
+		t.Fatalf("env: %v %v", c, err)
+	}
+	for _, bad := range []string{"-1", "free", "NaN", "Inf", "1e400"} {
+		if _, err := parse(t, nil, "--tariff-per-kwh", bad); err == nil {
+			t.Errorf("%q: no error", bad)
+		}
+	}
+}
+
+func TestBootStatuses(t *testing.T) {
+	c, err := parse(t, nil)
+	if err != nil || len(c.BootStatuses) != 0 {
+		t.Fatalf("default: %v %v", c.BootStatuses, err)
+	}
+	c, err = parse(t, nil, "--boot-statuses", "CP1=Pending:1, cp2=Rejected,A=B=Pending")
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := map[string]BootStatus{"CP1": {"Pending", 1}, "cp2": {"Rejected", 0}, "A=B": {"Pending", 0}}
+	if len(c.BootStatuses) != len(want) {
+		t.Fatalf("got %v", c.BootStatuses)
+	}
+	for k, v := range want {
+		if c.BootStatuses[k] != v {
+			t.Errorf("%s = %v, want %v", k, c.BootStatuses[k], v)
+		}
+	}
+	c, err = parse(t, map[string]string{"GOCPP_CSMS_BOOT_STATUSES": "X=Rejected:2"})
+	if err != nil || c.BootStatuses["X"] != (BootStatus{"Rejected", 2}) {
+		t.Fatalf("env: %v %v", c, err)
+	}
+	for _, bad := range []string{"CP", "=Pending", "CP=", "CP=Accepted", "CP=pending", "CP=Pending:0", "CP=Pending:x", "CP=Pending:", "CP=Pending,", "CP=Pending,CP=Rejected", "CP=Pending,,D=Rejected"} {
+		if _, err := parse(t, nil, "--boot-statuses", bad); err == nil {
+			t.Errorf("%q: no error", bad)
+		}
 	}
 }

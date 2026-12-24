@@ -49,6 +49,19 @@ func (e *Extension) Flags(b *config.Binder) {
 	b.String(&e.publicURL, "hosted-public-url", "", "WebSocket base URL announced in wsUrl/wsBaseUrl, path prefix included (e.g. wss://csms.example.com/ocpp/); empty = derived from --ocpp-addr and --path-prefix")
 }
 
+// Enabled reports whether --hosted is set. It is valid once flags are parsed.
+func (e *Extension) Enabled() bool { return e.enabled }
+
+// Registered reports whether cpID is registered right now; false when the
+// extension is not running.
+func (e *Extension) Registered(cpID string) bool {
+	if e.inst == nil {
+		return false
+	}
+	_, ok := e.inst.reg.Lookup(cpID)
+	return ok
+}
+
 // Instance returns the running instance (nil unless --hosted).
 func (e *Extension) Instance() *Instance { return e.inst }
 
