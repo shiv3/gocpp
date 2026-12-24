@@ -26,6 +26,9 @@ Sentinel-managed primary), not at a proxy that hides the count.
 - `WithChannelPrefix(prefix string)` changes the Redis channel namespace.
 - `WithRequestTimeout(timeout time.Duration)` sets the maximum time for a remote
   call. Use zero or a negative duration to rely only on the caller's context.
+- `WithMaxConcurrentRequests(n int)` bounds the remote requests `ServeRemote`
+  runs at once (default 256); at the bound it stops reading the request channel
+  until one finishes. `ServeRemote` returns after the running requests finished.
 
 ## Redis Channels
 
