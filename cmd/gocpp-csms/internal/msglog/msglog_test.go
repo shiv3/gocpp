@@ -133,8 +133,16 @@ func TestMessagesEndpoint(t *testing.T) {
 	if q := messages(t, s, fmt.Sprintf("?since=%d&limit=1", got[1].Seq)); len(q) != 1 || q[0].Seq != got[2].Seq {
 		t.Fatalf("since/limit: %+v", q)
 	}
-	if n := len(messages(t, s, "?since="+url.QueryEscape(got[2].Time.Format(time.RFC3339Nano)))); n < 2 {
-		t.Fatalf("since time: %d", n)
+	// The entries at or after a time, counted from their own times: when the answer
+	// was logged first, its time is later than that of the CALL logged after it.
+	wantSince := 0
+	for _, e := range got {
+		if !e.Time.Before(got[2].Time) {
+			wantSince++
+		}
+	}
+	if n := len(messages(t, s, "?since="+url.QueryEscape(got[2].Time.Format(time.RFC3339Nano)))); n != wantSince {
+		t.Fatalf("since time: %d, want %d (%+v)", n, wantSince, got)
 	}
 	if status, _ := s.Control(http.MethodGet, "/messages?direction=up", ""); status != 400 {
 		t.Fatalf("bad direction: %d", status)
