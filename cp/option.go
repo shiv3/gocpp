@@ -441,9 +441,9 @@ func WithMessageIDPolicy(p dispatcher.MessageIDPolicy) Option {
 //   - WithMessageIDPolicy(dispatcher.MessageIDDrop)
 //   - WithTimeEncoding(UTC, whole seconds)
 //   - WithUnlimitedMessageSize(): ocpp-go reads without a size limit
+//   - WithWebSocketPingInterval(54s): ocpp-go's client ping interval (pong wait and read timeout already match)
 //
-// WithMaxMessageSize(n) puts a limit back. The WebSocket keepalive is not changed: ocpp-go's client pings every 54s and
-// waits 60s, the same as gocpp's defaults. Options listed after it win. The
+// WithMaxMessageSize(n) puts a limit back. Options listed after it win. The
 // lenient schema mode and the time encoding need WithSchemaRegistry.
 func WithOCPPGoCompat() Option {
 	return optionFunc(func(c *clientConfig) {
@@ -454,6 +454,7 @@ func WithOCPPGoCompat() Option {
 			WithMessageIDPolicy(dispatcher.MessageIDDrop),
 			WithTimeEncoding(schema.TimeEncoding{UTC: true, Precision: schema.TimePrecisionSeconds}),
 			WithUnlimitedMessageSize(),
+			WithWebSocketPingInterval(54 * time.Second),
 		} {
 			o.apply(c)
 		}

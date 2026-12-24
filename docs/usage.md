@@ -151,7 +151,7 @@ Defaults that are easy to get wrong (library defaults, both CSMS and CP unless n
 | Option | Default |
 |--------|---------|
 | Schema mode (`WithStrictSchema` / `WithTolerantSchema` / `WithLenientSchema`) | **off** (no validation, even with a registry); lenient is opt-in |
-| `WithWebSocketPingInterval` / `WithWebSocketPongWait` / `WithWebSocketReadTimeout` | 54s / 60s / 60s (0 disables) |
+| `WithWebSocketPingInterval` / `WithWebSocketPongWait` / `WithWebSocketReadTimeout` | 30s / 60s / 60s (0 disables) |
 | `WithCallTimeout` | 30s |
 | `WithMaxMessageSize` | 1 MiB (larger closes with 1009) |
 | `WithMaxBadFrames` | off (bad frames are answered or dropped, never a reason to close) |
@@ -273,11 +273,13 @@ v16client.NewCSMS(conn).GetConfigurationAsync(ctx, req, func(resp v16msg.GetConf
 
 ### Keepalive, Heartbeat, serialization, offline queue
 
-- Transport keepalive is **on by default** on both sides: ping every 54s
+- Transport keepalive is **on by default** on both sides: ping every 30s
   (`WithWebSocketPingInterval(d)`), pong wait 60s (`WithWebSocketPongWait(d)`), and a read
   idle timeout of 60s (`WithWebSocketReadTimeout(d)`: close if no frame, ping or pong
   arrives). A missed pong tears the connection down so dead peers are detected. A value of
-  0 disables the corresponding check.
+  0 disables the corresponding check. On an idle connection a pong has
+  min(pong wait, read timeout - ping interval) to arrive (30s with the defaults); keep the
+  ping interval well below the read timeout when you change either.
 - `cp.WithHeartbeatInterval(d)` makes the charge point auto-send OCPP `Heartbeat` every `d`.
 - Outbound CALLs are serialized per connection by default: OCPP 1.6J §4.1.1 and 2.0.1
   Part 4 forbid sending a new CALL while one is outstanding. Calls wait in one bounded

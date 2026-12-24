@@ -14,7 +14,7 @@ func TestDefaultConfig(t *testing.T) {
 	require.Equal(t, 4, c.OutboundQueueSize) // ignored, kept for compatibility
 	require.Equal(t, 4, c.InboundQueueSize)
 	require.Equal(t, int64(16), c.MaxConcurrentHandlers)
-	require.Equal(t, 54*time.Second, c.PingInterval)
+	require.Equal(t, 30*time.Second, c.PingInterval)
 	require.Equal(t, 60*time.Second, c.PongWait)
 	require.Equal(t, 60*time.Second, c.ReadTimeout)
 	require.NotNil(t, c.Metrics)
