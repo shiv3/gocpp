@@ -172,8 +172,12 @@ func (p *Pool) Remove(m *Member) {
 	p.mu.Unlock()
 }
 
+// done releases one in-flight slot. The second look at inflight matters: between
+// the decrement and the draining check another request can take a slot and Drain
+// can start, and that request, not this one, is then the last. Nothing takes a
+// slot once draining is set, so zero after that check is final.
 func (m *Member) done() {
-	if m.inflight.Add(-1) == 0 && m.draining.Load() {
+	if m.inflight.Add(-1) == 0 && m.draining.Load() && m.inflight.Load() == 0 {
 		m.idleOnce.Do(func() { close(m.idle) })
 	}
 }

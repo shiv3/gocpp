@@ -123,6 +123,7 @@ All notable changes to this project are documented here. The format is based on
 
 ### Fixed
 
+- `gateway.Pool`: `Drain` could return while a request was still running on the drained member. A finishing request that saw zero in flight closed the drain although another request had taken a slot before the drain began. Rare in practice; found by `TestPool_DrainNeverRacesWithPick`.
 - Strict schema validation (`schema.Validator.Validate`, the `strict` and `tolerant` modes) reads numbers exactly, as lenient validation already did. It decoded them as float64, so `1.0000000000000000001` or `0.99999999999999999999` passed an `integer` field in strict mode while lenient mode rejected them, and a number beyond the float64 range failed as undecodable instead of being checked against the schema.
 - Behaviour change of `gocpp-sim run`: the process exits 1 when any step fails (the CSMS answered a CALLERROR, did not answer in time, or the payload could not be encoded), after printing every step as before and a final `N of M steps failed`. It used to exit 0, so a CI job running a scenario passed against a CSMS that refused or never answered.
 - `transport.FakeWS`: `Write` and `Read` after `Close` now always return `ErrFakeClosed`. With room in the send buffer or a queued inbound message, they used to succeed about half the time (Go's `select` picked at random), which could hide or cause flaky results in tests built on the fake.
