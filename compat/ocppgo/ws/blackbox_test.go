@@ -300,6 +300,10 @@ func TestClientDuplicateConnection(t *testing.T) {
 	})
 	host := fmt.Sprintf("localhost:%v", serverPort)
 	u := url.URL{Scheme: "ws", Host: host, Path: testPath}
+	// The server closes client 1, which then keeps redialling (10 s minimum back
+	// off) with the same ID on the same port. Stop it with the test, so it cannot
+	// take the slot in a later test or a later -count iteration.
+	t.Cleanup(wsClient1.Stop)
 	err := wsClient1.Start(u.String())
 	require.NoError(t, err)
 	require.Equal(t, "testws", recv(t, newC))
@@ -309,6 +313,7 @@ func TestClientDuplicateConnection(t *testing.T) {
 		echoC <- data
 		return nil, nil
 	})
+	t.Cleanup(wsClient2.Stop)
 	err = wsClient2.Start(u.String())
 	require.NoError(t, err)
 
@@ -356,7 +361,13 @@ func TestClientDuplicateConnectionStorm(t *testing.T) {
 	wsServer := newWebsocketServerWith(t, lastWins, func(data []byte) ([]byte, error) {
 		return data, nil // echo
 	})
-	wsServer.SetNewClientHandler(func(ws Channel) {})
+	// Start returns when the client has the 101; the server registers the
+	// connection a moment later. A client that dials the same ID before that
+	// can be registered first and then be replaced by the older connection, so
+	// the next client is only started once the server has registered the last.
+	const storms = 30
+	registeredC := make(chan struct{}, storms+1)
+	wsServer.SetNewClientHandler(func(ws Channel) { registeredC <- struct{}{} })
 	wsServer.SetDisconnectedClientHandler(func(ws Channel) {})
 	go wsServer.Start(serverPort, serverPath)
 	time.Sleep(100 * time.Millisecond)
@@ -364,12 +375,18 @@ func TestClientDuplicateConnectionStorm(t *testing.T) {
 	host := fmt.Sprintf("localhost:%v", serverPort)
 	u := url.URL{Scheme: "ws", Host: host, Path: testPath}
 
-	const storms = 30
 	clients := make([]*Client, 0, storms)
 	for i := 0; i < storms; i++ {
 		c := newWebsocketClient(t, func(data []byte) ([]byte, error) { return nil, nil })
+		// Replaced clients redial (10 s minimum back off): stop every one with the test.
+		t.Cleanup(c.Stop)
 		if err := c.Start(u.String()); err == nil {
 			clients = append(clients, c)
+			select {
+			case <-registeredC:
+			case <-time.After(2 * time.Second):
+				t.Fatalf("client %d was never registered by the server", i)
+			}
 		}
 	}
 	require.NotEmpty(t, clients)
@@ -380,7 +397,13 @@ func TestClientDuplicateConnectionStorm(t *testing.T) {
 		echoC <- data
 		return nil, nil
 	})
+	t.Cleanup(last.Stop)
 	require.NoError(t, last.Start(u.String()))
+	select {
+	case <-registeredC:
+	case <-time.After(2 * time.Second):
+		t.Fatal("the last client was never registered by the server")
+	}
 	require.NoError(t, last.Write([]byte("survivor")))
 	select {
 	case data := <-echoC:
