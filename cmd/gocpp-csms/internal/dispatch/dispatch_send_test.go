@@ -24,7 +24,7 @@ type cmdRig struct {
 
 // newCmdRig connects one OCPP 1.6 charge point "CP1" whose catch-all handler
 // answers Reset with Accepted and every other action with a CALLERROR.
-func newCmdRig(t *testing.T, timeout time.Duration) *cmdRig {
+func newCmdRig(t *testing.T) *cmdRig {
 	t.Helper()
 	srv := csms.NewServer(csms.WithSubProtocols("ocpp1.6"))
 	ts := httptest.NewServer(srv.Handler())
@@ -45,11 +45,11 @@ func newCmdRig(t *testing.T, timeout time.Duration) *cmdRig {
 
 	schemas, err := actions.Schemas()
 	require.NoError(t, err)
-	return &cmdRig{d: dispatch.New(srv.Get, schemas, timeout), srv: srv}
+	return &cmdRig{d: dispatch.New(srv.Get, schemas, 5*time.Second), srv: srv}
 }
 
 func TestSend(t *testing.T) {
-	r := newCmdRig(t, 5*time.Second)
+	r := newCmdRig(t)
 	ctx := context.Background()
 
 	resp, err := r.d.Send(ctx, "CP1", "Reset", json.RawMessage(`{"type":"Soft"}`))
@@ -79,7 +79,7 @@ func TestSend(t *testing.T) {
 }
 
 func TestSendHonoursTheCallerContext(t *testing.T) {
-	r := newCmdRig(t, 5*time.Second)
+	r := newCmdRig(t)
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
 	_, err := r.d.Send(ctx, "CP1", "Reset", json.RawMessage(`{"type":"Soft"}`))
@@ -100,7 +100,7 @@ func post(t *testing.T, h http.Handler, method, body string) (int, map[string]an
 }
 
 func TestHandlerStatusMapping(t *testing.T) {
-	r := newCmdRig(t, 5*time.Second)
+	r := newCmdRig(t)
 	h := r.d.Handler()
 
 	tests := []struct {
@@ -140,7 +140,7 @@ func TestHandlerStatusMapping(t *testing.T) {
 }
 
 func TestHandlerRejectsOversizedBody(t *testing.T) {
-	r := newCmdRig(t, 5*time.Second)
+	r := newCmdRig(t)
 	big := `{"cpId":"CP1","action":"Reset","payload":{"type":"Soft","pad":"` + strings.Repeat("x", 2<<20) + `"}}`
 	status, out := post(t, r.d.Handler(), http.MethodPost, big)
 	require.Equal(t, http.StatusBadRequest, status)

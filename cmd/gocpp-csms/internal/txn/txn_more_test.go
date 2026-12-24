@@ -126,20 +126,17 @@ func TestApplyCreatesUnknownTransactionOnUpdateOrEnd(t *testing.T) {
 	require.Len(t, s.List(Filter{CPID: "CP2"}), 1)
 }
 
-func TestGetPrefersTheMostRecentEndedTransaction(t *testing.T) {
-	// A 2.x charge point may reuse a transaction id after the earlier one ended.
+func TestGetKeepsTheFirstEndOfATransaction(t *testing.T) {
+	// A retried Ended (2.0.1 Part 2 E13) must not replace what the first one said.
 	s, now := fakeClock(time.Unix(1000, 0).UTC())
 	s.Apply("CP1", Event{Version: "2.0.1", EventType: "Ended", TransactionID: "same", StoppedReason: "first"})
 	*now = now.Add(time.Hour)
 	s.Apply("CP1", Event{Version: "2.0.1", EventType: "Ended", TransactionID: "same", StoppedReason: "second"})
 	got, ok := s.Get("CP1", "same")
 	require.True(t, ok)
-	require.Equal(t, "second", got.StoppedReason)
-
-	// An active transaction wins over an ended one with the same id.
-	s.Apply("CP1", Event{Version: "2.0.1", EventType: "Started", TransactionID: "same"})
-	got, _ = s.Get("CP1", "same")
-	require.True(t, got.Active)
+	require.False(t, got.Active)
+	require.Equal(t, "first", got.StoppedReason)
+	require.Len(t, s.List(Filter{}), 1)
 
 	_, ok = s.Get("CP1", "nope")
 	require.False(t, ok)
