@@ -448,7 +448,7 @@ func (s *server) onNotify(m *nats.Msg) {
 		data, _ := proto.Marshal(&linkpb.Ack{Error: linkconv.ErrToPB(gateway.EncodeError(gateway.ErrGatewayDraining))})
 		respond(s.b.nc, m, data, nil)
 	}
-	if s.closing.Load() && gateway.Kind(pb.Kind) != gateway.KindSessionClosed {
+	if s.closing.Load() && linkconv.KindFromPB(pb.Kind) != gateway.KindSessionClosed {
 		draining()
 		return
 	}
