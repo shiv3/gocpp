@@ -32,6 +32,11 @@ type env struct {
 
 func start(t *testing.T, opts controller.Options) *env {
 	t.Helper()
+	return startExt(t, &controller.Ext{}, opts)
+}
+
+func startExt(t *testing.T, ext *controller.Ext, opts controller.Options) *env {
+	t.Helper()
 	fs := flag.NewFlagSet("test", flag.ContinueOnError)
 	cfg := config.Bind(config.NewBinder(fs, nil))
 	if err := fs.Parse(nil); err != nil {
@@ -53,7 +58,7 @@ func start(t *testing.T, opts controller.Options) *env {
 	if testing.Verbose() {
 		logger = slog.New(slog.NewTextHandler(os.Stderr, nil))
 	}
-	ext := &controller.Ext{Opts: opts}
+	ext.Opts = opts
 	s, err := server.New(cfg, logger, io.Discard, ext)
 	if err != nil {
 		t.Fatal(err)
@@ -559,5 +564,68 @@ func TestSetupStateLimitRemoteStart201(t *testing.T) {
 	m := conn["measurements"].([]any)[0].(map[string]any)
 	if m["value"] != float64(2000) || m["unit"] != "Wh" {
 		t.Errorf("measurement = %v", m)
+	}
+}
+
+func TestBootPolicyKnownFromRegistry(t *testing.T) {
+	var mu sync.Mutex
+	registered := map[string]bool{}
+	set := func(id string, on bool) {
+		mu.Lock()
+		defer mu.Unlock()
+		registered[id] = on
+	}
+	ext := &controller.Ext{
+		RegistryEnabled: func() bool { return true },
+		Registered: func(id string) bool {
+			mu.Lock()
+			defer mu.Unlock()
+			return registered[id]
+		},
+	}
+	e := startExt(t, ext, controller.Options{BootPolicy: true, KnownFromReg: true, KnownCPs: "LISTED", BootPendingInter: 17})
+	rec := &recorder{}
+	boot := func(id string) string {
+		c := e.dial(id, "ocpp1.6", fake16{recorder: rec}.register)
+		return call(t, c, "BootNotification", boot16)
+	}
+	if got := boot("REG1"); !strings.Contains(got, `"status":"Pending"`) {
+		t.Errorf("unregistered boot = %s", got)
+	}
+	set("REG2", true)
+	if got := boot("REG2"); !strings.Contains(got, `"status":"Accepted"`) {
+		t.Errorf("registered boot = %s", got)
+	}
+	// Registrations change at runtime: removing one makes it unknown again.
+	set("REG2", false)
+	c := e.dial("REG2", "ocpp1.6", fake16{recorder: rec}.register)
+	if got := call(t, c, "BootNotification", boot16); !strings.Contains(got, `"status":"Pending"`) {
+		t.Errorf("deregistered boot = %s", got)
+	}
+	// --controller-known-cps still applies.
+	if got := boot("LISTED"); !strings.Contains(got, `"status":"Accepted"`) {
+		t.Errorf("listed boot = %s", got)
+	}
+}
+
+func TestKnownFromRegistryNeedsRegistryAndPolicy(t *testing.T) {
+	for name, tc := range map[string]struct {
+		ext  *controller.Ext
+		opts controller.Options
+	}{
+		"no policy": {&controller.Ext{RegistryEnabled: func() bool { return true }, Registered: func(string) bool { return true }}, controller.Options{KnownFromReg: true}},
+		"no hosted": {&controller.Ext{RegistryEnabled: func() bool { return false }, Registered: func(string) bool { return true }}, controller.Options{BootPolicy: true, KnownFromReg: true}},
+		"unwired":   {&controller.Ext{}, controller.Options{BootPolicy: true, KnownFromReg: true}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			fs := flag.NewFlagSet("test", flag.ContinueOnError)
+			cfg := config.Bind(config.NewBinder(fs, nil))
+			_ = fs.Parse(nil)
+			tc.opts.NominalVoltage = 230
+			tc.ext.Opts = tc.opts
+			if _, err := server.New(cfg, slog.New(slog.DiscardHandler), io.Discard, tc.ext); err == nil || !strings.Contains(err.Error(), "known-from-registry") {
+				t.Fatalf("err = %v", err)
+			}
+		})
 	}
 }

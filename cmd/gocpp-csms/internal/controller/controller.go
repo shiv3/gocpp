@@ -53,6 +53,7 @@ type Options struct {
 	BootPolicy       bool
 	KnownCPs         string
 	BootPendingInter int
+	KnownFromReg     bool
 
 	LenientEmptyNumbers bool
 	LenientRateUnit     bool
@@ -67,6 +68,13 @@ type Options struct {
 type Ext struct {
 	Opts Options
 
+	// RegistryEnabled and Registered connect the hosted charge point registry
+	// to --controller-known-from-registry. RegistryEnabled reports whether a
+	// registry runs (decided from flags, before Setup); Registered answers
+	// whether a charge point is registered right now. Both nil: no registry.
+	RegistryEnabled func() bool
+	Registered      func(cpID string) bool
+
 	logger *slog.Logger
 	reg    *station.Registry
 	faults *Faults
@@ -77,6 +85,16 @@ type Ext struct {
 	startedAt map[string]string // cpID|connector -> status the remote start was sent for
 	remoteID  atomic.Int64
 	now       func() time.Time
+}
+
+// isKnown reports whether the boot policy accepts the charge point: it is in
+// --controller-known-cps or, with --controller-known-from-registry, registered
+// in the hosted registry at this moment (registrations change at runtime).
+func (e *Ext) isKnown(cpID string) bool {
+	if e.known[cpID] {
+		return true
+	}
+	return e.Opts.KnownFromReg && e.Registered != nil && e.Registered(cpID)
 }
 
 // Name implements server.Extension.
@@ -98,6 +116,7 @@ func (e *Ext) Flags(b *config.Binder) {
 	b.String(&o.RemoteStartIDTag, "controller-remote-start-idtag", "", "remote-start policy: start a transaction with this id tag when a connector is Preparing (1.6) / Occupied (2.x) without a transaction")
 	b.Bool(&o.BootPolicy, "controller-boot-policy", false, "answer BootNotification Pending until the charge point is in --controller-known-cps")
 	b.String(&o.KnownCPs, "controller-known-cps", "", "boot policy: comma separated charge point ids that are accepted")
+	b.Bool(&o.KnownFromReg, "controller-known-from-registry", false, "boot policy: charge points registered in the hosted registry (--hosted) are also known; needs --controller-boot-policy")
 	b.Int(&o.BootPendingInter, "controller-boot-pending-interval", 30, "boot policy: interval (seconds) of the Pending answer")
 	b.Bool(&o.LenientEmptyNumbers, "lenient-empty-numbers", false, `read "" where a number is expected as 0 (implies --schema lenient)`)
 	b.Bool(&o.LenientRateUnit, "lenient-missing-charging-rate-unit", false, "read a charging schedule without chargingRateUnit as W (implies --schema lenient)")
@@ -124,6 +143,14 @@ func (e *Ext) Setup(h *server.Hooks) error {
 	if err := e.lenientOptions(h); err != nil {
 		return err
 	}
+	if o.KnownFromReg {
+		if !o.BootPolicy {
+			return errors.New("--controller-known-from-registry needs --controller-boot-policy")
+		}
+		if e.RegistryEnabled == nil || e.Registered == nil || !e.RegistryEnabled() {
+			return errors.New("--controller-known-from-registry needs --hosted")
+		}
+	}
 	if !o.active() {
 		return nil
 	}
@@ -145,7 +172,7 @@ func (e *Ext) Setup(h *server.Hooks) error {
 	if o.BootPolicy {
 		for _, v := range []ocppj.Version{ocppj.V16, ocppj.V201, ocppj.V21} {
 			h.Inbound.Override(v, "BootNotification", func(ctx context.Context, call inbound.Call) (json.RawMessage, error) {
-				if e.known[call.CPID] {
+				if e.isKnown(call.CPID) {
 					return h.Inbound.Default(ctx, call)
 				}
 				return json.Marshal(map[string]any{

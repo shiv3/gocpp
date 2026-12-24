@@ -10,6 +10,7 @@ package txn
 
 import (
 	"cmp"
+	"container/list"
 	"slices"
 	"strconv"
 	"sync"
@@ -18,6 +19,14 @@ import (
 
 // MaxEnded is the number of ended transactions kept for inspection.
 const MaxEnded = 1000
+
+// DefaultMaxActive is the default bound of active transactions kept (all
+// charge points together), see NewBounded.
+const DefaultMaxActive = 100000
+
+// EvictedReason is the StoppedReason of an active transaction the store ended
+// to stay within its bound.
+const EvictedReason = "Evicted"
 
 // Transaction is one transaction as last reported by the charge point.
 type Transaction struct {
@@ -41,20 +50,68 @@ type Transaction struct {
 
 type key struct{ cp, id string }
 
+// connKey is a 1.6 connector of a charge point.
+type connKey struct {
+	cp        string
+	connector int
+}
+
+// entry is an active transaction and its place in the recency list.
+type entry struct {
+	t    *Transaction
+	elem *list.Element // of lru, value key
+	ck   *connKey      // 1.6: index key in conn16, as inserted
+}
+
 // Store is safe for concurrent use.
 type Store struct {
 	mu     sync.Mutex
 	nextID int64 // 1.6 transaction ids
 	seq    int64
-	active map[key]*Transaction
-	ended  []Transaction // oldest first, at most MaxEnded
+	active map[key]*entry
+	lru    *list.List        // active keys, least recently updated first
+	conn16 map[connKey][]key // active 1.6 transactions per connector
+	max    int               // bound of active; 0 = unlimited
+	ended  []Transaction     // oldest first, at most MaxEnded
 	now    func() time.Time
 }
 
-// New returns an empty store.
-func New() *Store {
-	return &Store{active: map[key]*Transaction{}, now: time.Now}
+// New returns an empty store keeping at most DefaultMaxActive active
+// transactions.
+func New() *Store { return NewBounded(DefaultMaxActive) }
+
+// NewBounded returns an empty store keeping at most maxActive active
+// transactions (0 = unlimited). A charge point that never ends its
+// transactions would otherwise grow the store without bound: when a new
+// transaction would exceed the bound, the least recently updated active one
+// is ended with StoppedReason EvictedReason and kept among the ended ones.
+func NewBounded(maxActive int) *Store {
+	return &Store{
+		active: map[key]*entry{},
+		lru:    list.New(),
+		conn16: map[connKey][]key{},
+		max:    max(maxActive, 0),
+		now:    time.Now,
+	}
 }
+
+// addLocked inserts a new active transaction, evicting the least recently
+// updated one when the bound is reached.
+func (s *Store) addLocked(k key, t *Transaction) {
+	for s.max > 0 && len(s.active) >= s.max {
+		oldest := s.lru.Front().Value.(key)
+		s.endLocked(oldest, s.active[oldest].t, s.now(), EvictedReason)
+	}
+	e := &entry{t: t, elem: s.lru.PushBack(k)}
+	if t.Version == "1.6" {
+		e.ck = &connKey{k.cp, t.ConnectorID}
+		s.conn16[*e.ck] = append(s.conn16[*e.ck], k)
+	}
+	s.active[k] = e
+}
+
+// touchLocked marks an active transaction as the most recently updated.
+func (s *Store) touchLocked(e *entry) { s.lru.MoveToBack(e.elem) }
 
 // Start16 records a 1.6 StartTransaction and returns the transaction with its
 // new id. A transaction still active on the same connector is ended first
@@ -63,10 +120,8 @@ func (s *Store) Start16(cpID string, connectorID int, idTag string, meterStart f
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	now := s.now()
-	for k, t := range s.active {
-		if k.cp == cpID && t.Version == "1.6" && t.ConnectorID == connectorID {
-			s.endLocked(k, t, now, "Replaced")
-		}
+	for _, k := range slices.Clone(s.conn16[connKey{cpID, connectorID}]) {
+		s.endLocked(k, s.active[k].t, now, "Replaced")
 	}
 	s.nextID++
 	s.seq++
@@ -83,7 +138,7 @@ func (s *Store) Start16(cpID string, connectorID int, idTag string, meterStart f
 		Updated:     now,
 		Active:      true,
 	}
-	s.active[key{cpID, t.ID}] = t
+	s.addLocked(key{cpID, t.ID}, t)
 	return *t
 }
 
@@ -93,10 +148,11 @@ func (s *Store) Stop16(cpID string, id int64, meterStop float64, ts time.Time, r
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	k := key{cpID, formatID(id)}
-	t, ok := s.active[k]
+	e, ok := s.active[k]
 	if !ok {
 		return Transaction{}, false
 	}
+	t := e.t
 	ms := meterStop
 	t.MeterStop = &ms
 	end := orNow(ts, s.now())
@@ -111,9 +167,10 @@ func (s *Store) Stop16(cpID string, id int64, meterStop float64, ts time.Time, r
 func (s *Store) Touch16(cpID string, id int64) bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	t, ok := s.active[key{cpID, formatID(id)}]
+	e, ok := s.active[key{cpID, formatID(id)}]
 	if ok {
-		t.Updated = s.now()
+		e.t.Updated = s.now()
+		s.touchLocked(e)
 	}
 	return ok
 }
@@ -134,14 +191,23 @@ type Event struct {
 }
 
 // Apply records a 2.x TransactionEvent. An Updated or Ended event for an
-// unknown transaction creates it (the CSMS may have restarted).
+// unknown transaction creates it (the CSMS may have restarted). An event for
+// a transaction among the kept ended ones (a retried Ended whose answer was
+// lost, 2.0.1 Part 2 E13, or an Updated delivered after the Ended) changes
+// nothing and returns the ended transaction; one the store evicted is created
+// again.
 func (s *Store) Apply(cpID string, ev Event) Transaction {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	now := s.now()
 	k := key{cpID, ev.TransactionID}
-	t, ok := s.active[k]
-	if !ok {
+	var t *Transaction
+	if e, ok := s.active[k]; ok {
+		t = e.t
+		s.touchLocked(e)
+	} else if ended, ok := s.endedLocked(k); ok {
+		return ended
+	} else {
 		s.seq++
 		t = &Transaction{
 			Seq:     s.seq,
@@ -155,7 +221,7 @@ func (s *Store) Apply(cpID string, ev Event) Transaction {
 			m := *ev.Meter
 			t.MeterStart = &m
 		}
-		s.active[k] = t
+		s.addLocked(k, t)
 	}
 	t.Updated = now
 	if ev.EVSEID != 0 {
@@ -186,7 +252,18 @@ func (s *Store) Apply(cpID string, ev Event) Transaction {
 
 // endLocked moves an active transaction to the ended list.
 func (s *Store) endLocked(k key, t *Transaction, at time.Time, reason string) Transaction {
-	delete(s.active, k)
+	if e, ok := s.active[k]; ok {
+		s.lru.Remove(e.elem)
+		delete(s.active, k)
+		if e.ck != nil {
+			ks := slices.DeleteFunc(s.conn16[*e.ck], func(x key) bool { return x == k })
+			if len(ks) == 0 {
+				delete(s.conn16, *e.ck)
+			} else {
+				s.conn16[*e.ck] = ks
+			}
+		}
+	}
 	t.Active = false
 	t.Ended = &at
 	t.Updated = s.now()
@@ -200,6 +277,21 @@ func (s *Store) endLocked(k key, t *Transaction, at time.Time, reason string) Tr
 	return *t
 }
 
+// endedLocked finds the most recent kept ended transaction of k. One the
+// store evicted (EvictedReason) does not count: the charge point never ended
+// it, so its next event brings it back.
+func (s *Store) endedLocked(k key) (Transaction, bool) {
+	for i := len(s.ended) - 1; i >= 0; i-- {
+		if s.ended[i].CPID == k.cp && s.ended[i].ID == k.id {
+			if s.ended[i].StoppedReason == EvictedReason {
+				return Transaction{}, false
+			}
+			return s.ended[i], true
+		}
+	}
+	return Transaction{}, false
+}
+
 // EndAll ends every active transaction of a charge point (for example after a
 // reboot) and returns them.
 func (s *Store) EndAll(cpID, reason string) []Transaction {
@@ -207,9 +299,9 @@ func (s *Store) EndAll(cpID, reason string) []Transaction {
 	defer s.mu.Unlock()
 	now := s.now()
 	var out []Transaction
-	for k, t := range s.active {
+	for k, e := range s.active {
 		if k.cp == cpID {
-			out = append(out, s.endLocked(k, t, now, reason))
+			out = append(out, s.endLocked(k, e.t, now, reason))
 		}
 	}
 	sortBySeq(out)
@@ -220,8 +312,8 @@ func (s *Store) EndAll(cpID, reason string) []Transaction {
 func (s *Store) Get(cpID, id string) (Transaction, bool) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if t, ok := s.active[key{cpID, id}]; ok {
-		return *t, true
+	if e, ok := s.active[key{cpID, id}]; ok {
+		return *e.t, true
 	}
 	for i := len(s.ended) - 1; i >= 0; i-- {
 		if s.ended[i].CPID == cpID && s.ended[i].ID == id {
@@ -242,9 +334,9 @@ func (s *Store) List(f Filter) []Transaction {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	out := []Transaction{}
-	for _, t := range s.active {
-		if f.CPID == "" || t.CPID == f.CPID {
-			out = append(out, *t)
+	for _, e := range s.active {
+		if f.CPID == "" || e.t.CPID == f.CPID {
+			out = append(out, *e.t)
 		}
 	}
 	if !f.ActiveOnly {
