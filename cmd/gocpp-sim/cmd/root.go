@@ -35,12 +35,21 @@ func runCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
+			failed := 0
 			for _, r := range results {
 				if r.Err != nil {
+					failed++
 					_, _ = fmt.Fprintf(cmd.OutOrStdout(), "%s: ERROR %v\n", r.Action, r.Err)
 					continue
 				}
 				_, _ = fmt.Fprintf(cmd.OutOrStdout(), "%s: %s\n", r.Action, string(r.Response))
+			}
+			if failed > 0 {
+				// A failed step is a result, not a usage mistake: no usage text,
+				// but a non-nil error so the process exits 1 and a CI job that
+				// runs the scenario fails.
+				cmd.SilenceUsage = true
+				return fmt.Errorf("%d of %d steps failed", failed, len(results))
 			}
 			return nil
 		},

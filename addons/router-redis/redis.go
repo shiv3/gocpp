@@ -8,7 +8,8 @@ import (
 )
 
 type broker interface {
-	Publish(ctx context.Context, channel, payload string) error
+	// Publish returns the number of subscribers that received the message.
+	Publish(ctx context.Context, channel, payload string) (int64, error)
 	Subscribe(ctx context.Context, channel string) (subscription, error)
 }
 
@@ -21,8 +22,8 @@ type redisBroker struct {
 	rdb *redis.Client
 }
 
-func (b redisBroker) Publish(ctx context.Context, channel, payload string) error {
-	return b.rdb.Publish(ctx, channel, payload).Err()
+func (b redisBroker) Publish(ctx context.Context, channel, payload string) (int64, error) {
+	return b.rdb.Publish(ctx, channel, payload).Result()
 }
 
 func (b redisBroker) Subscribe(ctx context.Context, channel string) (subscription, error) {

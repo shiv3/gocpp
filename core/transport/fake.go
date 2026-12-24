@@ -54,6 +54,11 @@ func (f *FakeWS) SetPingFunc(fn func(context.Context) error) {
 func (f *FakeWS) PingCount() int64 { return f.pingCount.Load() }
 
 func (f *FakeWS) Read(ctx context.Context) ([]byte, error) {
+	// Closed first: with a message queued, the select below would pick at
+	// random between it and done, so a Read after Close succeeded half the time.
+	if f.isClosed() {
+		return nil, ErrFakeClosed
+	}
 	select {
 	case <-ctx.Done():
 		return nil, ctx.Err()
@@ -65,6 +70,10 @@ func (f *FakeWS) Read(ctx context.Context) ([]byte, error) {
 }
 
 func (f *FakeWS) Write(ctx context.Context, data []byte) error {
+	// Closed first, as in Read: a free buffer slot must not win over done.
+	if f.isClosed() {
+		return ErrFakeClosed
+	}
 	select {
 	case <-ctx.Done():
 		return ctx.Err()
@@ -90,6 +99,15 @@ func (f *FakeWS) Ping(ctx context.Context) error {
 		return ErrFakeClosed
 	default:
 		return nil
+	}
+}
+
+func (f *FakeWS) isClosed() bool {
+	select {
+	case <-f.done:
+		return true
+	default:
+		return false
 	}
 }
 

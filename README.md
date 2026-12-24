@@ -153,6 +153,10 @@ their heavy dependencies stay out of the core dependency tree:
 | [`addons/router-redis`](addons/router-redis/) | `storage.MessageRouter` over Redis Pub/Sub (multi-instance CSMS; deprecated, see docs/clustering.md) |
 | [`addons/router-nats`](addons/router-nats/) | `storage.MessageRouter` over NATS request/reply (deprecated, see docs/clustering.md) |
 | [`addons/router-temporal`](addons/router-temporal/) | Durable Temporal-backed `MessageRouter` (experimental; deprecated, see docs/clustering.md) |
+| [`addons/registry-redis`](addons/registry-redis/) | `storage.SessionRegistry` on Redis (gateway mode, see docs/gateway.md) |
+| [`addons/link-grpc`](addons/link-grpc/) | gRPC link between gateways and backends (see docs/gateway.md) |
+| [`addons/link-nats`](addons/link-nats/) | NATS link between gateways and backends (see docs/gateway.md) |
+| [`addons/rollout`](addons/rollout/) | Automatic promotion of a backend canary: stages, gates, auto-rollback (see docs/rollout.md) |
 | [`addons/statefsm`](addons/statefsm/) | OCPP 1.6 connector state-machine helper |
 | [`addons/tenant`](addons/tenant/) | Multi-tenant partitioning of the pluggable stores |
 
@@ -223,9 +227,12 @@ schema mode is set.
 ## Production features
 
 ```go
+metrics, err := otelmetrics.New(meterProvider) // OpenTelemetry metrics (or prom.New(reg), which returns only the Metrics)
+if err != nil { log.Fatal(err) }
+
 srv := csms.NewServer(
-    csms.WithAuthenticator(auth.BasicAuth(verify)),     // Security Profile 1/2 (verify(cpID, password))
-    csms.WithMetrics(otelmetrics.New(meterProvider)),   // OpenTelemetry metrics (or prom.New for Prometheus)
+    csms.WithAuthenticator(auth.BasicAuth(verify)),     // Security Profile 1/2 (verify(cpID, password) (auth.Identity, error))
+    csms.WithMetrics(metrics),
     csms.WithTracerProvider(tp),                        // OpenTelemetry spans
     csms.WithConnectionRegistry(myRegistry),            // pluggable
     csms.WithCPIDExtractor(extractCPID),                // dynamic path routing, e.g. /{org}/{cpId}
@@ -249,7 +256,7 @@ go install github.com/shiv3/gocpp/cmd/gocpp-csms@latest
 - `gocpp-validate --version 2.0.1 --action BootNotification msg.json` — validate a
   message against the official schema.
 - `gocpp-sim run -s scenario.yaml` — drive a simulated charge point through a YAML
-  scenario against a CSMS.
+  scenario against a CSMS; exits 1 when any step fails.
 - `gocpp-csms serve` — a standalone test CSMS for charge points to dial into: OCPP
   1.6, 2.0.1 and 2.1 on one port, optional TLS/mTLS and Basic Auth, schema-valid
   answers to every charge point action, transaction tracking, a generic command API

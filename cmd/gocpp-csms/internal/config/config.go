@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"github.com/shiv3/gocpp/cmd/gocpp-csms/internal/actions"
+	"github.com/shiv3/gocpp/cmd/gocpp-csms/internal/txn"
 )
 
 // EnvPrefix is prepended to every flag's environment variable name.
@@ -156,12 +157,32 @@ type Config struct {
 	CommandTimeout     time.Duration
 	// BootInterval is the heartbeat interval sent in BootNotification answers.
 	BootInterval int
+	// MaxActiveTransactions bounds the active transactions of the store
+	// (0 = unlimited); beyond it the least recently updated one is ended.
+	MaxActiveTransactions int
 	// Schema is the schema validation mode: strict, tolerant, lenient or off.
 	Schema string
 
 	// IDTokenStatuses maps an id token (lower-cased) to the authorization
 	// status answered for it; empty = every token Accepted.
 	IDTokenStatuses map[string]string
+	// IDTokenGroups maps an id token (lower-cased) to its group id
+	// (parentIdTag in 1.6, groupIdToken in 2.x); empty = no group answered.
+	IDTokenGroups map[string]string
+	// IDTokenEVSEs maps an id token (lower-cased) to the EVSEs it is allowed
+	// on in 2.x answers; an empty list means none. Unlisted = every EVSE.
+	IDTokenEVSEs map[string][]int
+	// DataTransferVendors maps a vendorId to the messageIds accepted for it
+	// in charge point DataTransfer; an empty list accepts every messageId.
+	// Unlisted vendors are answered UnknownVendorId.
+	DataTransferVendors map[string][]string
+	// TariffPerKWh, if set, is the price per kWh used for totalCost in the
+	// answer to a 2.x TransactionEvent Ended; nil = no totalCost.
+	TariffPerKWh *float64
+	// BootStatuses maps a charge point id to the BootNotification status it
+	// is answered (Pending or Rejected) and for how many boots; empty =
+	// every charge point Accepted.
+	BootStatuses map[string]BootStatus
 
 	// Record writes the NDJSON frame log on stdout.
 	Record bool
@@ -198,8 +219,14 @@ func Bind(b *Binder) *Config {
 	b.Duration(&c.DrainTimeout, "drain-timeout", 30*time.Second, "on SIGTERM, time to close charge point connections before stopping")
 	b.Duration(&c.CommandTimeout, "command-timeout", 30*time.Second, "timeout of a CSMS-initiated command")
 	b.Int(&c.BootInterval, "boot-interval", 300, "heartbeat interval (seconds) sent in BootNotification answers")
+	b.Int(&c.MaxActiveTransactions, "max-active-transactions", txn.DefaultMaxActive, `active transactions kept over all charge points (0 = unlimited); beyond it the least recently updated one is ended with stoppedReason "Evicted"`)
 	b.String(&c.Schema, "schema", "strict", "schema validation of charge point messages: strict, tolerant, lenient or off")
 	b.Var(idTokenStatusesValue{&c.IDTokenStatuses}, "id-token-statuses", "", "comma-separated token=status pairs answered instead of Accepted in Authorize, StartTransaction and TransactionEvent, for example TAG-INV=Invalid,TAG-EXP=Expired (tokens match case-insensitively)")
+	b.Var(idTokenGroupsValue{&c.IDTokenGroups}, "id-token-groups", "", "comma-separated token=group pairs: the group is answered as parentIdTag (1.6) or groupIdToken (2.x) in Authorize, StartTransaction and TransactionEvent, for example TAG-A=FAMILY,TAG-B=FAMILY (tokens match case-insensitively)")
+	b.Var(idTokenEVSEsValue{&c.IDTokenEVSEs}, "id-token-evses", "", "comma-separated token=evses pairs restricting a token to some EVSEs in 2.x answers (idTokenInfo.evseId), evses being ids joined by + or none (status NotAtThisLocation), for example TAG-E1=1,TAG-E12=1+2,TAG-NONE=none")
+	b.Var(dataTransferVendorsValue{&c.DataTransferVendors}, "data-transfer-vendors", "", "comma-separated vendorId[=messageId+messageId] entries whose charge point DataTransfer is answered Accepted (a listed vendor with other messageIds gets UnknownMessageId), for example com.example,org.acme=Ping+Status")
+	b.Var(tariffValue{&c.TariffPerKWh}, "tariff-per-kwh", "", "price per kWh: answer 2.x TransactionEvent Ended with totalCost = energy x price (0 = free transactions, totalCost 0.00); empty = no totalCost")
+	b.Var(bootStatusesValue{&c.BootStatuses}, "boot-statuses", "", "comma-separated cpId=Pending or cpId=Rejected entries answered instead of Accepted in BootNotification, optionally :N for only the first N boots (then Accepted), for example CP1=Pending:1,CP2=Rejected; 2.x connections get SecurityError for other CALLs meanwhile")
 	b.Bool(&c.Record, "record", false, "write one NDJSON line per received charge point CALL on stdout")
 	b.Bool(&c.Announce, "announce", false, `write "E2E_CSMS_PORTS {\"ocpp\":N,\"http\":N}" as the first stdout line`)
 	return c
@@ -256,6 +283,9 @@ func (c *Config) Validate() error {
 	}
 	if c.BootInterval < 1 {
 		errs = append(errs, errors.New("--boot-interval must be at least 1"))
+	}
+	if c.MaxActiveTransactions < 0 {
+		errs = append(errs, errors.New("--max-active-transactions must not be negative"))
 	}
 	return errors.Join(errs...)
 }

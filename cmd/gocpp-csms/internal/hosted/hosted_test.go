@@ -66,6 +66,12 @@ func TestOpenModeAcceptsAnyAndRefusesRegistration(t *testing.T) {
 func TestConnectionLimit429(t *testing.T) {
 	s, _ := start(t, "--hosted-connection-limit", "1")
 	s.MustDial("CP1", "/ocpp/CP1")
+	// The client has the 101 before the server has published the connection.
+	// Until then an upgrade for the same id still needs a slot, so dialling CP1
+	// again right away can be refused. Wait for the server to count CP1.
+	servertest.WaitFor(t, "CP1 counted as connected", func() bool {
+		return decodeResult[InstanceInfo](t, expectStatus(t, s, http.MethodGet, "/instance", "", 200)).ActiveConnections == 1
+	})
 	_, err := s.Dial("CP2", "/ocpp/CP2")
 	if err == nil || !strings.Contains(err.Error(), "429") {
 		t.Fatalf("over the limit: %v, want 429", err)

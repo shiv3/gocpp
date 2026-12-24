@@ -9,9 +9,11 @@ import (
 	"crypto/x509/pkix"
 	"encoding/json"
 	"math/big"
+	"strings"
 	"testing"
 	"time"
 
+	jose "github.com/go-jose/go-jose/v4"
 	"github.com/shiv3/gocpp/core/ocppj"
 	"github.com/stretchr/testify/require"
 )
@@ -130,4 +132,35 @@ func TestCompactJWSRejected(t *testing.T) {
 	require.Error(t, err)
 	_, _, err = NewVerifier().VerifyPayload([]byte(compact), "", 0)
 	require.ErrorContains(t, err, "signing: parse:")
+}
+
+// signWithType signs {} with an arbitrary OCPPMessageTypeId header value.
+func signWithType(t *testing.T, key *ecdsa.PrivateKey, cert *x509.Certificate, mt any) []byte {
+	t.Helper()
+	opts := (&jose.SignerOptions{}).WithHeader("OCPPAction", "Authorize").
+		WithHeader("OCPPMessageTypeId", mt).WithHeader("x5t#S256", Thumbprint(cert))
+	sg, err := jose.NewSigner(jose.SigningKey{Algorithm: jose.ES256, Key: key}, opts)
+	require.NoError(t, err)
+	jws, err := sg.Sign([]byte(`{}`))
+	require.NoError(t, err)
+	compact, err := jws.CompactSerialize()
+	require.NoError(t, err)
+	p := strings.SplitN(compact, ".", 3)
+	b, err := json.Marshal(flattenedJWS{Protected: p[0], Payload: p[1], Signature: p[2]})
+	require.NoError(t, err)
+	return b
+}
+
+// A MessageTypeId header that is not an integer matches no expected type: it
+// used to be truncated, so 2.5 satisfied an expectation of CALL (2).
+func TestVerifyRejectsNonIntegerMessageType(t *testing.T) {
+	key, cert := testECDSACert(t)
+	v := NewVerifier(cert)
+	for _, mt := range []any{2.5, 2.0000000001, 1e300, -2, "2"} {
+		_, _, err := v.VerifyPayload(signWithType(t, key, cert, mt), "Authorize", ocppj.Call)
+		require.Error(t, err, "OCPPMessageTypeId %v", mt)
+	}
+	_, hdr, err := v.VerifyPayload(signWithType(t, key, cert, 2.0), "Authorize", ocppj.Call)
+	require.NoError(t, err)
+	require.Equal(t, 2, hdr.OCPPMessageTypeID)
 }

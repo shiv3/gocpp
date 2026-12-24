@@ -25,6 +25,7 @@ import (
 	"time"
 
 	"github.com/shiv3/gocpp/cmd/gocpp-csms/internal/actions"
+	"github.com/shiv3/gocpp/cmd/gocpp-csms/internal/config"
 	"github.com/shiv3/gocpp/cmd/gocpp-csms/internal/recorder"
 	"github.com/shiv3/gocpp/cmd/gocpp-csms/internal/txn"
 	"github.com/shiv3/gocpp/core/codec"
@@ -68,6 +69,24 @@ type Options struct {
 	// status answered for it in Authorize, StartTransaction (1.6) and
 	// TransactionEvent (2.x). Tokens not listed are Accepted.
 	IDTokenStatuses map[string]string
+	// IDTokenGroups maps an id token, lower-cased, to its group id, answered
+	// as parentIdTag (1.6) or groupIdToken (2.x) wherever idTagInfo or
+	// idTokenInfo is answered for the token. Tokens not listed get none.
+	IDTokenGroups map[string]string
+	// IDTokenEVSEs maps an id token, lower-cased, to the EVSEs it may charge
+	// on, answered as idTokenInfo.evseId on 2.x connections; an empty list
+	// means no EVSE (status NotAtThisLocation). 1.6 answers ignore it.
+	IDTokenEVSEs map[string][]int
+	// DataTransferVendors maps a vendorId to the messageIds accepted for it
+	// in DataTransfer (empty = every messageId); unlisted vendors are
+	// answered UnknownVendorId.
+	DataTransferVendors map[string][]string
+	// TariffPerKWh, if set, makes the answer to a 2.x TransactionEvent Ended
+	// carry totalCost (energy in kWh times this price, 0 = free).
+	TariffPerKWh *float64
+	// BootStatuses maps a charge point id to the BootNotification status
+	// answered instead of Accepted (see boot.go).
+	BootStatuses map[string]config.BootStatus
 	// BootInterval is the interval of BootNotification answers (seconds).
 	BootInterval int
 	Logger       *slog.Logger
@@ -83,6 +102,9 @@ type Handler struct {
 	overrides map[string]Responder // version|action
 	observers []Observer
 	wrappers  []Middleware
+
+	bootMu sync.Mutex
+	boot   map[string]*bootState // cpId -> state, only for BootStatuses ids
 }
 
 // Middleware wraps the answer of every action (an override or the default):
@@ -101,7 +123,7 @@ func New(opts Options) *Handler {
 	if opts.BootInterval < 1 {
 		opts.BootInterval = 300
 	}
-	return &Handler{opts: opts, overrides: map[string]Responder{}}
+	return &Handler{opts: opts, overrides: map[string]Responder{}, boot: map[string]*bootState{}}
 }
 
 // Override makes r answer action on connections of version v.
@@ -170,6 +192,9 @@ func (h *Handler) Handle(ctx context.Context, call Call) (json.RawMessage, error
 	if r == nil {
 		r = h.Default
 	}
+	if err := h.bootGate(call); err != nil {
+		r = func(context.Context, Call) (json.RawMessage, error) { return nil, err }
+	}
 	for i := len(wrappers) - 1; i >= 0; i-- {
 		r = wrappers[i](r)
 	}
@@ -201,12 +226,11 @@ func (h *Handler) Default(ctx context.Context, call Call) (json.RawMessage, erro
 	}
 	switch call.Action {
 	case "BootNotification":
-		return marshal(map[string]any{"currentTime": h.now(), "interval": h.opts.BootInterval, "status": "Accepted"})
+		return marshal(map[string]any{"currentTime": h.now(), "interval": h.opts.BootInterval, "status": h.bootStatus(call.CPID)})
 	case "Heartbeat":
 		return marshal(map[string]any{"currentTime": h.now()})
 	case "DataTransfer":
-		// No vendor is implemented here (OCPP 1.6 4.3, 2.0.1 and 2.1 P02).
-		return json.RawMessage(`{"status":"UnknownVendorId"}`), nil
+		return h.dataTransfer(call)
 	case "SignCertificate", "GetCertificateStatus", "NotifyEVChargingNeeds",
 		"NotifyEVChargingSchedule", "RequestBatterySwap", "PullDynamicScheduleUpdate":
 		return json.RawMessage(`{"status":"Accepted"}`), nil
@@ -270,7 +294,7 @@ func (h *Handler) startTransaction16(call Call) (json.RawMessage, error) {
 	// A refused idTag still gets a transactionId and the transaction stays in
 	// the store: the station stops it itself with a StopTransaction that
 	// refers to this id (1.6 4.8, 3.5.4).
-	return marshal(map[string]any{"idTagInfo": map[string]string{"status": h.idStatus(call, req.IDTag)}, "transactionId": id})
+	return marshal(map[string]any{"idTagInfo": h.idInfo(call, req.IDTag), "transactionId": id})
 }
 
 type stopTransaction16 struct {
@@ -367,11 +391,40 @@ func (h *Handler) transactionEvent(call Call) (json.RawMessage, error) {
 			ev.Meter = &wh
 		}
 	}
-	h.opts.Txns.Apply(call.CPID, ev)
+	t := h.opts.Txns.Apply(call.CPID, ev)
+	resp := map[string]any{}
 	if req.IDToken != nil {
-		return marshal(map[string]any{"idTokenInfo": map[string]string{"status": h.idStatus(call, req.IDToken.IDToken)}})
+		resp["idTokenInfo"] = h.idTokenInfo(call, req.IDToken.IDToken)
 	}
-	return json.RawMessage(`{}`), nil
+	if cost, ok := h.totalCost(req.EventType, t); ok {
+		resp["totalCost"] = cost
+	}
+	if len(resp) == 0 {
+		return json.RawMessage(`{}`), nil
+	}
+	return marshal(resp)
+}
+
+// totalCost is the final cost answered for an Ended transaction when
+// --tariff-per-kwh is set (2.0.1 I03.FR.02): 0.00 for a free tariff
+// (I03.FR.04), else the energy between the first and the last
+// Energy.Active.Import.Register reading times the price, rounded to two
+// decimals. Without both readings the cost is not known and nothing is
+// answered. The schema allows totalCost only once charging has ended, so
+// Started and Updated events get none.
+func (h *Handler) totalCost(eventType string, t txn.Transaction) (json.Number, bool) {
+	price := h.opts.TariffPerKWh
+	if price == nil || eventType != "Ended" {
+		return "", false
+	}
+	if *price == 0 {
+		return "0.00", true
+	}
+	if t.MeterStart == nil || t.MeterStop == nil || *t.MeterStop < *t.MeterStart {
+		return "", false
+	}
+	cost := (*t.MeterStop - *t.MeterStart) / 1000 * *price
+	return json.Number(strconv.FormatFloat(math.Round(cost*100)/100, 'f', 2, 64)), true
 }
 
 // authorize answers Authorize with the status configured for the token.
@@ -381,7 +434,7 @@ func (h *Handler) authorize(call Call) (json.RawMessage, error) {
 			IDTag string `json:"idTag"`
 		}
 		_ = json.Unmarshal(call.Payload, &req)
-		return marshal(map[string]any{"idTagInfo": map[string]string{"status": h.idStatus(call, req.IDTag)}})
+		return marshal(map[string]any{"idTagInfo": h.idInfo(call, req.IDTag)})
 	}
 	var req struct {
 		IDToken struct {
@@ -389,7 +442,84 @@ func (h *Handler) authorize(call Call) (json.RawMessage, error) {
 		} `json:"idToken"`
 	}
 	_ = json.Unmarshal(call.Payload, &req)
-	return marshal(map[string]any{"idTokenInfo": map[string]string{"status": h.idStatus(call, req.IDToken.IDToken)}})
+	return marshal(map[string]any{"idTokenInfo": h.idTokenInfo(call, req.IDToken.IDToken)})
+}
+
+// idTokenInfo is the 2.x idTokenInfo answered for token: its status and, when
+// --id-token-evses lists the token, the EVSEs it is allowed on (2.0.1
+// C01.FR.20) or, for an empty list, status NotAtThisLocation without evseId
+// (C01.FR.22). A status --id-token-statuses lists for the token wins; a
+// group from --id-token-groups is kept (see idInfo).
+func (h *Handler) idTokenInfo(call Call, token string) map[string]any {
+	info := h.idInfo(call, token)
+	key := strings.ToLower(token)
+	evses, ok := h.opts.IDTokenEVSEs[key]
+	if !ok {
+		return info
+	}
+	if len(evses) > 0 {
+		info["evseId"] = evses
+	} else if _, listed := h.opts.IDTokenStatuses[key]; !listed {
+		info["status"] = "NotAtThisLocation"
+	}
+	return info
+}
+
+// idInfo is the idTagInfo (1.6) or idTokenInfo (2.x) answered for token:
+// its status and, when --id-token-groups lists the token, its group. The
+// group is a groupIdToken of type Central in 2.x (C09.FR.13) and a
+// parentIdTag in 1.6, where it is left out when longer than the 20
+// characters an IdToken may have there.
+func (h *Handler) idInfo(call Call, token string) map[string]any {
+	info := map[string]any{"status": h.idStatus(call, token)}
+	if group, ok := h.opts.IDTokenGroups[strings.ToLower(token)]; ok {
+		if call.Version != ocppj.V16 {
+			info["groupIdToken"] = map[string]string{"idToken": group, "type": "Central"}
+		} else if len(group) <= maxIDTag16 {
+			info["parentIdTag"] = group
+		}
+	}
+	return info
+}
+
+// maxIDTag16 is the length of a 1.6 IdToken (CiString20Type).
+const maxIDTag16 = 20
+
+// dataTransfer answers DataTransfer: UnknownVendorId unless
+// --data-transfer-vendors lists the vendorId (OCPP 1.6 4.3, 2.0.1 and 2.1
+// P02.FR.06), then UnknownMessageId when the vendor has a messageId list
+// without the request's messageId (P02.FR.07), else Accepted. 1.6 compares
+// case-insensitively (CiString255Type, CiString50Type); 2.x exactly.
+func (h *Handler) dataTransfer(call Call) (json.RawMessage, error) {
+	if len(h.opts.DataTransferVendors) == 0 {
+		return json.RawMessage(`{"status":"UnknownVendorId"}`), nil
+	}
+	var req struct {
+		VendorID  string  `json:"vendorId"`
+		MessageID *string `json:"messageId"`
+	}
+	_ = json.Unmarshal(call.Payload, &req)
+	same := func(a, b string) bool { return a == b }
+	if call.Version == ocppj.V16 {
+		same = strings.EqualFold
+	}
+	for vendor, msgs := range h.opts.DataTransferVendors {
+		if !same(vendor, req.VendorID) {
+			continue
+		}
+		if len(msgs) == 0 {
+			return json.RawMessage(`{"status":"Accepted"}`), nil
+		}
+		if req.MessageID != nil {
+			for _, m := range msgs {
+				if same(m, *req.MessageID) {
+					return json.RawMessage(`{"status":"Accepted"}`), nil
+				}
+			}
+		}
+		return json.RawMessage(`{"status":"UnknownMessageId"}`), nil
+	}
+	return json.RawMessage(`{"status":"UnknownVendorId"}`), nil
 }
 
 // idStatus is the authorization status to answer for token: the configured

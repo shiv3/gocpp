@@ -85,20 +85,11 @@ type Conn struct {
 	done chan struct{}
 	wg   sync.WaitGroup
 
-	// Transient background goroutines (async calls and their callbacks, the
-	// OCPP keepalive loop, ping callbacks). bgWG tracks them; bgClosed (under
-	// bgMu) gates new ones so Add can never race Close's Wait. See goBG/enterBG.
-	bgMu     sync.Mutex
-	bgClosed bool
-	bgWG     sync.WaitGroup
+	// Transient background goroutines, see bg.go.
+	bgTracker
 
 	// Inbound CALL/SEND scheduling, see inbound.go.
-	inMu        sync.Mutex
-	inQ         []ocppj.Frame
-	running     int
-	gateOpen    bool
-	inSpace     chan struct{}
-	maxHandlers int
+	inboundSched
 
 	// Activity timestamps (UnixNano) behind Stats.
 	connectedAt atomic.Int64
@@ -155,48 +146,22 @@ func NewConnShared(id string, ws transport.WS, cfg *Config, reg *HandlerRegistry
 		m = cloneConnMetadata(meta[0])
 	}
 	c := &Conn{
-		id:          id,
-		ws:          ws,
-		version:     subprotocolToVersion(ws.Subprotocol()),
-		meta:        m,
-		wlock:       make(chan struct{}, 1),
-		pending:     newPendingStore(),
-		reg:         reg,
-		gateOpen:    true,
-		maxHandlers: int(max(cfg.MaxConcurrentHandlers, 1)),
-		done:        make(chan struct{}),
-		cfg:         cfg,
+		id:      id,
+		ws:      ws,
+		version: subprotocolToVersion(ws.Subprotocol()),
+		meta:    m,
+		wlock:   make(chan struct{}, 1),
+		pending: newPendingStore(),
+		reg:     reg,
+		inboundSched: inboundSched{
+			gateOpen:    true,
+			maxHandlers: int(max(cfg.MaxConcurrentHandlers, 1)),
+		},
+		done: make(chan struct{}),
+		cfg:  cfg,
 	}
 	c.pipe = NewPipeline(cfg, c.version, id)
 	return c
-}
-
-// HoldInbound makes the connection withhold inbound CALL and SEND handling until
-// ReleaseInbound is called. Call it before Start. The server side uses it so no
-// handler runs before the connection is registered and its connect callback has
-// returned. Connections that never call it dispatch immediately. Held frames wait
-// in the inbound queue (InboundQueueSize); the reader keeps resolving
-// CALLRESULTs until that queue is full.
-func (c *Conn) HoldInbound() {
-	c.inMu.Lock()
-	c.gateOpen = false
-	c.inMu.Unlock()
-}
-
-// ReleaseInbound opens the gate armed by HoldInbound and starts handling frames
-// that arrived meanwhile. Idempotent; a no-op when the gate was never armed.
-func (c *Conn) ReleaseInbound() {
-	c.inMu.Lock()
-	defer c.inMu.Unlock()
-	if c.gateOpen {
-		return
-	}
-	c.gateOpen = true
-	for len(c.inQ) > 0 && c.running < c.maxHandlers && c.ctx.Err() == nil {
-		c.running++
-		go c.handlerLoop(c.popLocked())
-	}
-	c.wakeReaderLocked()
 }
 
 // ID returns the charge point identifier.
@@ -424,34 +389,6 @@ func (c *Conn) teardown() {
 	close(c.done)
 }
 
-// enterBG registers a transient background goroutine (or timer callback) of the
-// connection. It returns false once Close has begun draining, in which case the
-// caller must not start. Every true must be paired with leaveBG.
-func (c *Conn) enterBG() bool {
-	c.bgMu.Lock()
-	defer c.bgMu.Unlock()
-	if c.bgClosed {
-		return false
-	}
-	c.bgWG.Add(1)
-	return true
-}
-
-func (c *Conn) leaveBG() { c.bgWG.Done() }
-
-// goBG runs f on a new goroutine tracked by Close. It reports false, without
-// starting f, when the connection is already draining.
-func (c *Conn) goBG(f func()) bool {
-	if !c.enterBG() {
-		return false
-	}
-	go func() {
-		defer c.leaveBG()
-		f()
-	}()
-	return true
-}
-
 // Start launches the connection goroutines bound to parent.
 func (c *Conn) Start(parent context.Context) {
 	c.ctx, c.cancel = context.WithCancelCause(parent)
@@ -529,95 +466,6 @@ func (c *Conn) SetInboundGate(g InboundGate) { c.inboundGate = g }
 //
 // Experimental: this API may change before v1.0.
 func (c *Conn) SetInboundDone(f func(ocppj.Frame)) { c.inboundDone = f }
-
-// drainBit marks Conn.calls as draining.
-const drainBit = int64(1) << 62
-
-// beginCall registers an outbound call. It fails once the connection is
-// draining, before anything was written.
-func (c *Conn) beginCall() bool {
-	if c.calls.Add(1)&drainBit != 0 {
-		c.calls.Add(-1)
-		return false
-	}
-	return true
-}
-
-func (c *Conn) endCall() { c.calls.Add(-1) }
-
-// Draining reports whether the connection stopped accepting new outbound calls
-// because a drain began (TryDrain or ForceDrain).
-//
-// Experimental: this API may change before v1.0.
-func (c *Conn) Draining() bool { return c.calls.Load()&drainBit != 0 }
-
-// Quiesce stops the connection from starting new outbound calls (they fail with
-// ocppj.ErrGatewayDraining before anything is written) without closing it, so
-// calls already started can finish. Call TryDrain afterwards to close it once
-// it is idle.
-//
-// Experimental: this API may change before v1.0.
-func (c *Conn) Quiesce() { c.calls.Or(drainBit) }
-
-// Unquiesce undoes Quiesce: the connection accepts new outbound calls again. Use
-// it when a drain that quiesced the connection ends without closing it. It has no
-// effect on a connection TryDrain or ForceDrain has already closed.
-//
-// Experimental: this API may change before v1.0.
-func (c *Conn) Unquiesce() {
-	if c.Context().Err() != nil {
-		return
-	}
-	c.calls.And(^drainBit)
-}
-
-// TryDrain closes the connection for a drain if it is idle: no inbound handler
-// running or queued, no outbound call queued, in flight or awaiting a reply. It
-// is atomic with respect to new outbound calls, which from then on fail with
-// ocppj.ErrGatewayDraining before anything is written. On success the close
-// frame (1012, service restart) is sent in the background and TryDrain reports
-// true; a busy connection is left untouched and TryDrain reports false. A frame
-// the charge point sends at the same moment may still be lost, as with any
-// disconnect.
-//
-// Experimental: this API may change before v1.0.
-func (c *Conn) TryDrain() bool {
-	c.inMu.Lock()
-	busy := c.running > 0 || len(c.inQ) > 0
-	c.inMu.Unlock()
-	if busy {
-		return false
-	}
-	c.slot.mu.Lock()
-	queued := len(c.slot.q)
-	c.slot.mu.Unlock()
-	if queued > 0 {
-		return false
-	}
-	// Idle means no call counted besides the drain bit itself; swap to exactly
-	// the bit so that no call can slip in between the check and the close.
-	for {
-		v := c.calls.Load()
-		if v&^drainBit != 0 {
-			return false
-		}
-		if c.calls.CompareAndSwap(v, drainBit) {
-			break
-		}
-	}
-	c.Abort(ocppj.ErrGatewayDraining)
-	return true
-}
-
-// ForceDrain closes the connection for a drain whatever it is doing, at the end
-// of the drain window. Calls in flight fail with ocppj.ErrDrainTimeout, which
-// (unlike ErrGatewayDraining) does not prove they were not executed.
-//
-// Experimental: this API may change before v1.0.
-func (c *Conn) ForceDrain() {
-	c.calls.Or(drainBit)
-	c.Abort(ocppj.ErrDrainTimeout)
-}
 
 // Abort cancels the connection with cause without waiting for teardown. The
 // socket is then closed in the background with a close frame matching cause

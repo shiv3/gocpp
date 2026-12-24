@@ -1,10 +1,14 @@
 package codec
 
 import (
-	"encoding/json"
 	"math/big"
+	"regexp"
+	"strings"
 	"testing"
 )
+
+// numberLiteral is the JSON number grammar (RFC 8259 §6).
+var numberLiteral = regexp.MustCompile(`^-?(0|[1-9][0-9]*)(\.[0-9]+)?([eE][+-]?[0-9]+)?$`)
 
 // FuzzUnmarshalIntegral checks the integral-number retry of Unmarshal against
 // exact rational arithmetic: an integer field only ever receives the exact value
@@ -19,12 +23,15 @@ func FuzzUnmarshalIntegral(f *testing.F) {
 		f.Add(s)
 	}
 	f.Fuzz(func(t *testing.T, tok string) {
-		doc := []byte(`{"f":1.25,"s":"2.0","n":` + tok + `}`)
-		if !json.Valid(doc) {
+		// Only a single JSON number literal (JSON whitespace around it is
+		// fine): anything else could also make a valid document, such as
+		// `1,"x":2`.
+		if !numberLiteral.MatchString(strings.Trim(tok, " \t\r\n")) {
 			return
 		}
+		doc := []byte(`{"f":1.25,"s":"2.0","n":` + tok + `}`)
 		var want big.Rat
-		if _, ok := want.SetString(tok); !ok {
+		if _, ok := want.SetString(strings.Trim(tok, " \t\r\n")); !ok {
 			t.Fatalf("valid JSON number %q not parsed by big.Rat", tok)
 		}
 		var v struct {

@@ -23,12 +23,17 @@ fuzz:
 	go test -run '^$$' -fuzz '^FuzzParseEquivalence$$' -fuzztime $(FUZZTIME) -parallel 2 ./core/ocppj
 	go test -run '^$$' -fuzz '^FuzzParseRoundTrip$$' -fuzztime $(FUZZTIME) -parallel 2 ./core/ocppj
 	go test -run '^$$' -fuzz '^FuzzEncodeEquivalence$$' -fuzztime $(FUZZTIME) -parallel 2 ./core/ocppj
+	go test -run '^$$' -fuzz '^FuzzVerifyPayload$$' -fuzztime $(FUZZTIME) -parallel 2 ./core/ocppj/signing
 	go test -run '^$$' -fuzz '^FuzzLenientEquivalence$$' -fuzztime $(FUZZTIME) -parallel 2 ./core/schema
 	go test -run '^$$' -fuzz '^FuzzDecodeEquivalence$$' -fuzztime $(FUZZTIME) -parallel 2 ./core/schema
 	go test -run '^$$' -fuzz '^FuzzValidatorInvariants$$' -fuzztime $(FUZZTIME) -parallel 2 ./core/schema
 	go test -run '^$$' -fuzz '^FuzzTypedDecode$$' -fuzztime $(FUZZTIME) -parallel 2 ./core/schema
 	go test -run '^$$' -fuzz '^FuzzConnInbound$$' -fuzztime $(FUZZTIME) -parallel 2 ./core/dispatcher
 	go test -run '^$$' -fuzz '^FuzzUnmarshalIntegral$$' -fuzztime $(FUZZTIME) -parallel 2 ./core/codec
+	go test -run '^$$' -fuzz '^FuzzScanCorruptPrefix$$' -fuzztime $(FUZZTIME) -parallel 2 ./core/dispatcher
+	go test -run '^$$' -fuzz '^FuzzPendingModel$$' -fuzztime $(FUZZTIME) -parallel 2 ./core/dispatcher
+	go test -run '^$$' -fuzz '^FuzzIDTokenStatuses$$' -fuzztime $(FUZZTIME) -parallel 2 ./cmd/gocpp-csms/internal/config
+	go test -run '^$$' -fuzz '^FuzzVersions$$' -fuzztime $(FUZZTIME) -parallel 2 ./cmd/gocpp-csms/internal/config
 
 lint:
 	golangci-lint run

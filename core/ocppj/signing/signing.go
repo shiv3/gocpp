@@ -18,6 +18,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"fmt"
+	"math"
 	"strings"
 
 	jose "github.com/go-jose/go-jose/v4"
@@ -203,7 +204,10 @@ func parseHeader(p jose.Header) Header {
 	if s, ok := p.ExtraHeaders[jose.HeaderKey("OCPPAction")].(string); ok {
 		h.OCPPAction = s
 	}
-	if f, ok := p.ExtraHeaders[jose.HeaderKey("OCPPMessageTypeId")].(float64); ok {
+	// Only an integral value is a MessageTypeId: int(2.5) would read as 2 and
+	// satisfy an expectation of CALL. Anything else is left 0, which matches
+	// no expected type.
+	if f, ok := p.ExtraHeaders[jose.HeaderKey("OCPPMessageTypeId")].(float64); ok && f == math.Trunc(f) && f >= 0 && f <= 255 {
 		h.OCPPMessageTypeID = int(f)
 	}
 	return h

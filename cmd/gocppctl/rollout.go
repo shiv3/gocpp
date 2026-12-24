@@ -11,6 +11,7 @@ import (
 	"strings"
 
 	"github.com/shiv3/gocpp/addons/rollout"
+	"github.com/shiv3/gocpp/core/storage"
 	"github.com/shiv3/gocpp/gateway/routepolicy"
 )
 
@@ -32,7 +33,7 @@ func rolloutCmd(ctx context.Context, args []string, out io.Writer) error {
 		dry        = fs.Bool("dry-run", false, "evaluate and report, write nothing (stages advance virtually)")
 		promURL    = fs.String("prometheus", "", "Prometheus base URL for the gate queries (supports application checks)")
 		promToken  = fs.String("prometheus-token", os.Getenv("GOCPPCTL_PROMETHEUS_TOKEN"), "bearer token for Prometheus")
-		scrape     = fs.String("scrape", "", "comma separated gateway /metrics URLs to scrape instead of Prometheus (default: every gateway lease's admin address)")
+		scrape     = fs.String("scrape", "", "comma separated gateway /metrics URLs to scrape instead of Prometheus (default: every gateway lease's metrics address, --advertise-metrics)")
 		kubeEvents = fs.String("kube-events", "", "also post Kubernetes events about KIND/NAME (e.g. Deployment/backend-canary); needs an in-cluster service account")
 	)
 	pos, err := parseInterspersed(fs, args)
@@ -75,14 +76,10 @@ func rolloutCmd(ctx context.Context, args []string, out io.Writer) error {
 			if err != nil {
 				return err
 			}
-			for _, g := range gws {
-				if a := g.Labels["admin"]; a != "" {
-					targets = append(targets, "http://"+a+"/metrics")
-				}
-			}
+			targets = leaseMetricsTargets(gws)
 		}
 		if len(targets) == 0 {
-			return errors.New("rollout run: no metrics source: pass --prometheus or --scrape, or start the gateways with --advertise-admin")
+			return errors.New("rollout run: no metrics source: pass --prometheus or --scrape, or start the gateways with --advertise-metrics")
 		}
 		src = &rollout.ScrapeSource{Targets: targets}
 	}
@@ -126,4 +123,17 @@ func splitList(s string) []string {
 		}
 	}
 	return out
+}
+
+// leaseMetricsTargets lists the /metrics URL of every gateway lease that
+// publishes its metrics listener (label "metrics", --advertise-metrics). The
+// admin listener does not serve /metrics, so the "admin" label is no target.
+func leaseMetricsTargets(gws []storage.GatewayInfo) []string {
+	var targets []string
+	for _, g := range gws {
+		if a := g.Labels["metrics"]; a != "" {
+			targets = append(targets, "http://"+a+"/metrics")
+		}
+	}
+	return targets
 }

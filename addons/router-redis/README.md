@@ -14,6 +14,13 @@ instance's request channel, and waits for a JSON response on a per-request reply
 channel. `ServeRemote` subscribes to the local instance request channel and
 invokes the supplied `storage.RemoteHandler` for each valid request.
 
+When no subscriber received the request (`PUBLISH` reports zero receivers: the
+target instance stopped and its registry binding has not expired yet),
+`CallRemote` returns an error wrapping `storage.ErrNotLocal` at once instead of
+waiting for the timeout, as router-nats does on "no responders". The receiver
+count of `PUBLISH` is per node: point the client at a single Redis server (or a
+Sentinel-managed primary), not at a proxy that hides the count.
+
 ## Options
 
 - `WithChannelPrefix(prefix string)` changes the Redis channel namespace.

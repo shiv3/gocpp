@@ -200,6 +200,9 @@ func startFleet(t *testing.T, lbAddr string, n int) *fleet {
 	return f
 }
 
+// gwCanary is the id of the canary gateway of newCanaryRig.
+const gwCanary = "gw-2"
+
 type canaryRig struct {
 	mr    *miniredis.Miniredis
 	reg   *registryredis.Registry
@@ -471,6 +474,30 @@ func startCallLoad(t *testing.T, r *canaryRig, n int) *callLoad {
 	return c
 }
 
+// waitCanaryFilled waits until the canary gw-2 holds sessions (and, with
+// fleetUp, the whole fleet of n chargers is connected). The balancer picks a
+// ready gateway at random, so the chargers a shed sends away can all miss the
+// canary (about 2% of the runs with ten of them). When that happens it sheds
+// again from the gateway named by from instead of failing: what the scenarios
+// need is a canary that holds sessions, not one particular draw.
+func (r *canaryRig) waitCanaryFilled(t *testing.T, n int, fleetUp bool, from string, within time.Duration) {
+	t.Helper()
+	var lastShed time.Time
+	require.Eventually(t, func() bool {
+		if fleetUp && r.fleet.up() != n {
+			return false
+		}
+		if r.counts(t)[gwCanary] > 0 {
+			return true
+		}
+		if time.Since(lastShed) > 3*time.Second && (!fleetUp || r.fleet.up() == n) {
+			lastShed = time.Now()
+			_, _ = ctl(t, r.mr.Addr(), "gateway", "shed", "--gateway", from, "--count", "10", "--min-age", "-1s", "--rate", "20", "--wait=false")
+		}
+		return false
+	}, within, 100*time.Millisecond, "the canary never got a session")
+}
+
 // kill -9 the canary gateway while it is being filled: its chargers reconnect
 // to the others (the balancer drops the dead member), nobody is lost.
 func TestChaos_GatewayCanaryKilledDuringFill(t *testing.T) {
@@ -481,7 +508,7 @@ func TestChaos_GatewayCanaryKilledDuringFill(t *testing.T) {
 	r.lb.add(r.gws[2])
 	out, err := ctl(t, r.mr.Addr(), "gateway", "shed", "--gateway", "gw-0", "--count", "10", "--min-age", "-1s", "--rate", "10", "--wait=false")
 	require.NoError(t, err, out)
-	require.Eventually(t, func() bool { return r.counts(t)["gw-2"] > 0 }, 15*time.Second, 100*time.Millisecond)
+	r.waitCanaryFilled(t, n, false, "gw-0", 30*time.Second)
 	r.gws[2].kill9()
 
 	require.Eventually(t, func() bool { return r.fleet.up() == n }, 30*time.Second, 100*time.Millisecond)
@@ -502,7 +529,7 @@ func TestChaos_GatewayCanaryRollbackWhileAnotherSheds(t *testing.T) {
 	r.lb.add(r.gws[2])
 	out, err := ctl(t, r.mr.Addr(), "gateway", "shed", "--gateway", "gw-1", "--count", "10", "--min-age", "-1s", "--rate", "20")
 	require.NoError(t, err, out)
-	require.Eventually(t, func() bool { return r.fleet.up() == n && r.counts(t)["gw-2"] > 0 }, 20*time.Second, 100*time.Millisecond)
+	r.waitCanaryFilled(t, n, true, "gw-1", 40*time.Second)
 
 	// Concurrently: gw-0 sheds, the canary gets SIGTERM (full drain, 2 s window).
 	done := make(chan struct{})

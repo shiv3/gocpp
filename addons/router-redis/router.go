@@ -113,8 +113,15 @@ func (r *router) CallRemote(ctx context.Context, cpID, action string, req []byte
 	if err != nil {
 		return nil, fmt.Errorf("routerredis: encode request: %w", err)
 	}
-	if err := r.broker.Publish(callCtx, r.requestChannel(targetInstance), string(payload)); err != nil {
+	receivers, err := r.broker.Publish(callCtx, r.requestChannel(targetInstance), string(payload))
+	if err != nil {
 		return nil, fmt.Errorf("routerredis: publish request: %w", err)
+	}
+	if receivers == 0 {
+		// Nobody serves the target instance (it stopped, and its registry
+		// binding has not expired yet): the request was provably not
+		// delivered, so do not wait for the timeout.
+		return nil, fmt.Errorf("%w: no subscriber for instance %q", storage.ErrNotLocal, targetInstance)
 	}
 
 	for {
@@ -188,7 +195,7 @@ func (r *router) serveRequest(ctx context.Context, handler storage.RemoteHandler
 	if err != nil {
 		return
 	}
-	_ = r.broker.Publish(ctx, req.ReplyChannel, string(payload))
+	_, _ = r.broker.Publish(ctx, req.ReplyChannel, string(payload))
 }
 
 func callHandler(ctx context.Context, handler storage.RemoteHandler, cpID, action string, req []byte) (resp []byte, err error) {

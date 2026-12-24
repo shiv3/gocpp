@@ -594,3 +594,122 @@ func (brokenState) State(context.Context, string) ([]byte, error) {
 	return nil, context.DeadlineExceeded
 }
 func (brokenState) DeleteState(context.Context, string) error { return nil }
+
+// crashAfterFirstPut forwards state writes to st until the policy store holds
+// a revision above the prior one (1): the process died after the policy write
+// and before the state write of the same step.
+type crashAfterFirstPut struct {
+	st    storage.StateStore
+	store *memory.PolicyStore
+}
+
+func (c crashAfterFirstPut) PutState(ctx context.Context, k string, b []byte) error {
+	if rev, _, _ := c.store.Policy(ctx); rev > 1 {
+		return context.Canceled
+	}
+	return c.st.PutState(ctx, k, b)
+}
+func (c crashAfterFirstPut) State(ctx context.Context, k string) ([]byte, error) {
+	return c.st.State(ctx, k)
+}
+func (c crashAfterFirstPut) DeleteState(ctx context.Context, k string) error {
+	return c.st.DeleteState(ctx, k)
+}
+
+// firstWriteOnly keeps only the first state write: the process died right
+// after it.
+type firstWriteOnly struct {
+	st   storage.StateStore
+	done *bool
+}
+
+func (f firstWriteOnly) PutState(ctx context.Context, k string, b []byte) error {
+	if *f.done {
+		return context.Canceled
+	}
+	*f.done = true
+	return f.st.PutState(ctx, k, b)
+}
+func (f firstWriteOnly) State(ctx context.Context, k string) ([]byte, error) {
+	return f.st.State(ctx, k)
+}
+func (f firstWriteOnly) DeleteState(ctx context.Context, k string) error {
+	return f.st.DeleteState(ctx, k)
+}
+
+// failingPut is a policy store whose writes fail.
+type failingPut struct{ *memory.PolicyStore }
+
+func (failingPut) PutPolicy(context.Context, uint64, uint64, []byte) (bool, error) {
+	return false, context.DeadlineExceeded
+}
+
+func TestCrashAfterFirstApplyStillRollsBackToThePriorPolicy(t *testing.T) {
+	st := memory.NewStateStore()
+	bad := false
+	src := &series{canary: func() rollout.PoolStats {
+		if bad {
+			return rollout.PoolStats{Requests: 1000, Failed: 300, ByOutcome: map[string]float64{"callerror_InternalError": 300}, P99: 0.05, HasLatency: true}
+		}
+		return healthy(1000)
+	}, stable: func() rollout.PoolStats { return healthy(50000) }}
+	r := newRig(t, src, nil)
+	prior := routepolicy.Policy{Default: "default", Salt: "old"}
+	_, err := routepolicy.Controller{Store: r.store}.Put(context.Background(), prior, routepolicy.PutOptions{})
+	require.NoError(t, err)
+
+	// First step: stage one is written, then the process dies before its
+	// state reaches the store. The intent written before the policy write is
+	// what the next process finds.
+	r.ctl.Persist = crashAfterFirstPut{st: st, store: r.store}
+	d := r.step()
+	require.Equal(t, rollout.ActionApply, d.Action, d.Reason)
+	require.EqualValues(t, 2, r.stored().Revision)
+
+	r.restart(st, src)
+	d = r.step()
+	require.NotEqual(t, rollout.ActionYield, d.Action, d.Reason)
+	require.EqualValues(t, 2, r.stored().Revision, "stage one is not applied a second time")
+	require.Equal(t, rollout.StateConverging, r.ctl.State())
+	r.follow()
+	r.step()
+	bad = true
+	r.clk.advance(time.Minute)
+	d = r.step()
+	require.Equal(t, rollout.ActionRollback, d.Action, d.Reason)
+	p := r.stored()
+	require.Equal(t, "old", p.Salt, "back to the policy before the rollout, not to stage one")
+	require.Empty(t, p.Rules)
+}
+
+func TestRestartAfterIntentWithoutApplyStartsNormally(t *testing.T) {
+	st := memory.NewStateStore()
+	src := okSource()
+	r := newRig(t, src, nil)
+	// The intent is stored, then the process dies before its policy write:
+	// the next one applies stage one normally.
+	r.ctl.Persist = firstWriteOnly{st: st, done: new(bool)}
+	r.ctl.Policy.Store = failingPut{r.store}
+	d := r.step()
+	require.Equal(t, rollout.ActionError, d.Action, d.Reason)
+	r.restart(st, src)
+	d = r.step()
+	require.Equal(t, rollout.ActionApply, d.Action, d.Reason)
+	require.EqualValues(t, 1, r.stored().Revision)
+}
+
+func TestRestartAfterIntentYieldsWhenSomeoneElseWrote(t *testing.T) {
+	st := memory.NewStateStore()
+	src := okSource()
+	r := newRig(t, src, nil)
+	r.ctl.Persist = firstWriteOnly{st: st, done: new(bool)}
+	r.ctl.Policy.Store = failingPut{r.store}
+	r.step()
+	// An operator writes another policy while the controller is down.
+	_, err := routepolicy.Controller{Store: r.store}.Put(context.Background(), routepolicy.Policy{Default: "default", Salt: "operator"}, routepolicy.PutOptions{})
+	require.NoError(t, err)
+	r.restart(st, src)
+	d := r.step()
+	require.Equal(t, rollout.ActionYield, d.Action, d.Reason)
+	require.Equal(t, "operator", r.stored().Salt)
+}
