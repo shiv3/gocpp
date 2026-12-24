@@ -4,6 +4,7 @@ package linkconv
 
 import (
 	"encoding/json"
+	"math"
 	"net/http"
 	"time"
 
@@ -11,6 +12,21 @@ import (
 	"github.com/shiv3/gocpp/core/ocppj"
 	"github.com/shiv3/gocpp/gateway"
 )
+
+// narrow8 converts a uint32 enum from the wire to the uint8 the gateway types
+// use. A value beyond 255 (a newer peer) becomes 255, which no enum defines:
+// plain truncation would turn 257 into 1, a defined value with another meaning
+// (KindCall, NotSent, RoleCaller).
+func narrow8(v uint32) uint8 {
+	if v > math.MaxUint8 {
+		return math.MaxUint8
+	}
+	return uint8(v)
+}
+
+// KindFromPB is the gateway.Kind of an Envelope kind read from the wire; a kind
+// beyond the uint8 range stays unknown instead of aliasing a defined one.
+func KindFromPB(k uint32) gateway.Kind { return gateway.Kind(narrow8(k)) }
 
 func RefToPB(r gateway.SessionRef) *linkpb.SessionRef {
 	return &linkpb.SessionRef{Cpid: r.CPID, GatewayId: r.GatewayID, Boot: r.Boot, Epoch: r.Epoch}
@@ -136,7 +152,7 @@ func EnvToPB(e gateway.Envelope) *linkpb.Envelope {
 
 func EnvFromPB(pb *linkpb.Envelope) gateway.Envelope {
 	e := gateway.Envelope{
-		Proto: pb.Proto, Session: RefFromPB(pb.Session), Version: ocppj.Version(pb.Version), Kind: gateway.Kind(pb.Kind),
+		Proto: pb.Proto, Session: RefFromPB(pb.Session), Version: ocppj.Version(pb.Version), Kind: KindFromPB(pb.Kind),
 		DeliveryID: pb.DeliveryId, Attempt: pb.Attempt, MsgID: pb.MsgId, Action: pb.Action, Payload: pb.Payload,
 		ReceivedAt: FromNanos(pb.ReceivedAtUnixNano), Deadline: FromNanos(pb.DeadlineUnixNano), Trace: pb.Trace,
 		Attrs: pb.Attrs, Open: InfoFromPB(pb.Open), Route: RouteFromPB(pb.Route), CallID: pb.CallId, Error: ErrFromPB(pb.Error),
@@ -221,7 +237,7 @@ func CallRepToPB(r gateway.CallReply) *linkpb.CallReply {
 }
 
 func CallRepFromPB(r *linkpb.CallReply) gateway.CallReply {
-	return gateway.CallReply{Payload: r.Payload, Error: ErrFromPB(r.Error), Sent: gateway.Sent(r.Sent), Session: RefFromPB(r.Session)}
+	return gateway.CallReply{Payload: r.Payload, Error: ErrFromPB(r.Error), Sent: gateway.Sent(narrow8(r.Sent)), Session: RefFromPB(r.Session)}
 }
 
 func InfoBackendToPB(b gateway.BackendInfo) *linkpb.BackendInfo {
@@ -233,7 +249,7 @@ func InfoBackendToPB(b gateway.BackendInfo) *linkpb.BackendInfo {
 
 func InfoBackendFromPB(b *linkpb.BackendInfo) gateway.BackendInfo {
 	i := gateway.BackendInfo{
-		ID: b.Id, Pool: b.Pool, Version: b.Version, Role: gateway.Role(b.Role), Caps: b.Caps, Actions: b.Actions, Labels: b.Labels,
+		ID: b.Id, Pool: b.Pool, Version: b.Version, Role: gateway.Role(narrow8(b.Role)), Caps: b.Caps, Actions: b.Actions, Labels: b.Labels,
 	}
 	if b.Proto != nil {
 		i.Proto = gateway.ProtoRange{Min: b.Proto.Min, Max: b.Proto.Max}

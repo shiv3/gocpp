@@ -28,6 +28,7 @@ fuzz:
 	go test -run '^$$' -fuzz '^FuzzDecodeEquivalence$$' -fuzztime $(FUZZTIME) -parallel 2 ./core/schema
 	go test -run '^$$' -fuzz '^FuzzValidatorInvariants$$' -fuzztime $(FUZZTIME) -parallel 2 ./core/schema
 	go test -run '^$$' -fuzz '^FuzzTypedDecode$$' -fuzztime $(FUZZTIME) -parallel 2 ./core/schema
+	cd addons/link-grpc && go test -run '^$$' -fuzz '^FuzzLinkDecode$$' -fuzztime $(FUZZTIME) -parallel 2 ./linkconv
 	go test -run '^$$' -fuzz '^FuzzConnInbound$$' -fuzztime $(FUZZTIME) -parallel 2 ./core/dispatcher
 	go test -run '^$$' -fuzz '^FuzzUnmarshalIntegral$$' -fuzztime $(FUZZTIME) -parallel 2 ./core/codec
 	go test -run '^$$' -fuzz '^FuzzScanCorruptPrefix$$' -fuzztime $(FUZZTIME) -parallel 2 ./core/dispatcher
