@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/nats-io/nats.go"
@@ -15,6 +16,9 @@ import (
 const (
 	defaultSubjectPrefix = "gocpp.route"
 	defaultFlushTimeout  = 5 * time.Second
+	// defaultMaxConcurrent bounds the remote requests one instance serves at
+	// the same time.
+	defaultMaxConcurrent = 256
 )
 
 var (
@@ -29,12 +33,28 @@ type Option func(*config)
 type config struct {
 	subjectPrefix string
 	flushTimeout  time.Duration
+	maxConcurrent int
 }
 
 func defaultConfig() config {
 	return config{
 		subjectPrefix: defaultSubjectPrefix,
 		flushTimeout:  defaultFlushTimeout,
+		maxConcurrent: defaultMaxConcurrent,
+	}
+}
+
+// WithMaxConcurrentRequests bounds the remote requests ServeRemote runs at the
+// same time (default 256). NATS delivers a subscription's messages one after
+// another; each request runs in its own goroutine so that a charge point that
+// is slow to answer does not hold up the requests for other charge points.
+// When the bound is reached, delivery waits for a running request to finish.
+// n < 1 keeps the default.
+func WithMaxConcurrentRequests(n int) Option {
+	return func(c *config) {
+		if n >= 1 {
+			c.maxConcurrent = n
+		}
 	}
 }
 
@@ -59,11 +79,15 @@ func New(nc *nats.Conn, instanceID string, reg storage.ConnectionRegistry, opts 
 }
 
 func newRouter(transport transport, instanceID string, reg storage.ConnectionRegistry, cfg config) storage.MessageRouter {
+	if cfg.maxConcurrent < 1 {
+		cfg.maxConcurrent = defaultMaxConcurrent
+	}
 	return &router{
 		transport:     transport,
 		instanceID:    instanceID,
 		reg:           reg,
 		subjectPrefix: cfg.subjectPrefix,
+		maxConcurrent: cfg.maxConcurrent,
 	}
 }
 
@@ -72,6 +96,7 @@ type router struct {
 	instanceID    string
 	reg           storage.ConnectionRegistry
 	subjectPrefix string
+	maxConcurrent int
 }
 
 var _ storage.MessageRouter = (*router)(nil)
@@ -125,8 +150,40 @@ func (r *router) ServeRemote(ctx context.Context, handler storage.RemoteHandler)
 		return errNilHandler
 	}
 
+	// NATS runs this callback sequentially per subscription: hand each
+	// request to its own goroutine (bounded by sem) and wait for them before
+	// returning. A message delivered after that (Drain is asynchronous in
+	// nats.go) is served synchronously in the callback, as before.
+	var (
+		inflight sync.WaitGroup
+		mu       sync.Mutex
+		closing  bool
+	)
+	defer func() {
+		mu.Lock()
+		closing = true
+		mu.Unlock()
+		inflight.Wait()
+	}()
+	sem := make(chan struct{}, r.maxConcurrent)
 	sub, err := r.transport.subscribe(r.subject(r.instanceID), func(msg inboundMessage) {
-		r.serveMessage(ctx, handler, msg)
+		sem <- struct{}{}
+		mu.Lock()
+		if closing {
+			mu.Unlock()
+			defer func() { <-sem }()
+			r.serveMessage(ctx, handler, msg)
+			return
+		}
+		inflight.Add(1)
+		mu.Unlock()
+		go func() {
+			defer func() {
+				<-sem
+				inflight.Done()
+			}()
+			r.serveMessage(ctx, handler, msg)
+		}()
 	})
 	if err != nil {
 		return fmt.Errorf("router-nats: subscribe for instance %q: %w", r.instanceID, err)
