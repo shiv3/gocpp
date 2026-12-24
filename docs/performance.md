@@ -232,7 +232,7 @@ bounded by `min(N · MaxConcurrentHandlers, GlobalConcurrencyLimit)`.
 | `WithOutboundValidation(bool)` | true | With false, payloads gocpp itself produces (handler replies, outbound Calls and Sends) skip schema validation and lenient repair. Inbound validation is unchanged. At high request rates it removes the response-side validation pass (about half of the lenient schema cost per request); keep it on while developing handlers that build raw payloads. |
 | `WithMaxMessageSize(n)` | 1 MiB | Largest inbound WebSocket message; a larger one closes the connection with close code 1009 (Message Too Big). |
 | `csms.WithMaxConnections(n)` | unlimited | Connection cap; over it, upgrades get HTTP 503 + Retry-After. |
-| `WithWebSocketPingInterval(d)` | 54s (0 disables) | Transport keepalive on by default (a timer, plus a goroutine only while a pong is awaited); detects dead peers via pong timeout (`WithWebSocketPongWait`, default 60s). |
+| `WithWebSocketPingInterval(d)` | 30s (0 disables) | Transport keepalive on by default (a timer, plus a goroutine only while a pong is awaited); detects dead peers via pong timeout (`WithWebSocketPongWait`, default 60s). |
 | `WithWebSocketReadTimeout(d)` | 60s (0 disables) | Read idle watchdog: the connection is closed if no frame, ping or pong arrives within `d`. |
 | `WithIOBufferSizes(read, write)` | 1024, 1024 | Per-connection socket buffers (net/http would use 4096 each). |
 | `WithHandlerPool(pool)` | off | Resident handler workers with warm stacks; see "Handler worker pool". |
