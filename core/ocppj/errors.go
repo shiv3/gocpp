@@ -55,6 +55,11 @@ var (
 	ErrQueueFull           = errors.New("ocpp: outbound queue full")
 	ErrConcurrentCallLimit = errors.New("ocpp: concurrent call limit exceeded")
 
+	// ErrDuplicateMessageID: an outbound CALL used the message id of a CALL that
+	// is still pending on the same connection (for example through
+	// ContextWithOutboundMessageID). The CALL is not sent.
+	ErrDuplicateMessageID = errors.New("ocpp: duplicate message id of a pending call")
+
 	ErrUnknownAction        = errors.New("ocpp: unknown action")
 	ErrHandlerNotRegistered = errors.New("ocpp: handler not registered")
 	ErrInvalidDirection     = errors.New("ocpp: invalid message direction")

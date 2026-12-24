@@ -70,3 +70,17 @@ func TestPendingStore_InlineEntryAndLazyMap(t *testing.T) {
 	require.ErrorIs(t, (<-chs["d"]).err, errExample)
 	require.Equal(t, 0, ps.len())
 }
+
+func TestPendingStore_AddRefusesDuplicateID(t *testing.T) {
+	ps := newPendingStore()
+	first := &pendingCall{msgID: "a", respCh: make(chan rawResult, 1)}
+	require.True(t, ps.add("a", first))
+	require.False(t, ps.add("a", &pendingCall{msgID: "a", respCh: make(chan rawResult, 1)}))
+	require.True(t, ps.add("b", &pendingCall{msgID: "b", respCh: make(chan rawResult, 1)}))
+	require.False(t, ps.add("b", &pendingCall{msgID: "b", respCh: make(chan rawResult, 1)}))
+	ps.remove("a") // "b" now only lives in the map
+	require.False(t, ps.add("b", &pendingCall{msgID: "b", respCh: make(chan rawResult, 1)}))
+	require.Equal(t, 1, ps.len())
+	require.True(t, ps.resolve("b", rawResult{}))
+	require.Equal(t, 0, ps.len())
+}
