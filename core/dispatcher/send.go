@@ -43,6 +43,11 @@ func (c *Conn) send(ctx context.Context, payload []byte) error {
 	if c.ctx.Err() != nil {
 		return context.Cause(c.ctx)
 	}
+	// A free lock is taken without looking at ctx: check it here, or a CALL whose
+	// caller has already given up would still reach the peer.
+	if err := ctx.Err(); err != nil {
+		return err
+	}
 	// Stamped before the write and undone if it fails: a peer that reads the
 	// frame immediately must already see LastSentAt set (stamping after the write
 	// raced with it).
