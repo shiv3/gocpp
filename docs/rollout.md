@@ -186,8 +186,9 @@ Deployment and removing the rule stays a deliberate step.
 Metrics: `--prometheus URL` (the queries of docs/design/gateway.md 5.4 over
 `gocpp_gateway_upstream_requests_total` and `gocpp_gateway_upstream_seconds`, plus
 your `checks`) or, without Prometheus, `--scrape` (default: the `/metrics` of every
-gateway lease's admin address), where the controller differences the counters
-itself. Every decision is logged; `--kube-events Deployment/backend-canary` also
+gateway lease's metrics address, which a gateway publishes with
+`--advertise-metrics host:port` of its `--metrics` listener; the admin listener does
+not serve `/metrics`), where the controller differences the counters itself. Every decision is logged; `--kube-events Deployment/backend-canary` also
 posts a Kubernetes Event for each apply, advance, rollback, done and yield (holds
 are not events). Prefer driving `gocppctl route` from an existing
 progressive-delivery tool where you already run one.
@@ -201,9 +202,12 @@ previous stage. A different plan file, or `--fresh`, starts from stage 0; a stor
 finished run (done, rolled back, yielded) is reported as finished until `--fresh`.
 While gateways have not yet reported the new revision the gates and the guard are
 evaluated as usual; if some are still behind after `converge_timeout` (default
-30 s) the controller rolls back. A crash in the instant between writing a stage and
-storing the state makes the resumed controller yield (the revision is not the one it
-expects): check the policy and restart with `--fresh`.
+30 s) the controller rolls back. The revision from before the rollout is stored
+before the first stage is written, so a crash between that write and the state write
+after it resumes with the first stage applied (or yields if the stored policy is not
+that stage). A crash in the same instant of a later stage makes the resumed
+controller yield (the revision is not the one it expects): check the policy and
+restart with `--fresh`.
 
 ## Checklists
 

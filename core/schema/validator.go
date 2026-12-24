@@ -41,6 +41,7 @@ func New(fsys fs.FS, name string) (*Validator, error) {
 		return nil, fmt.Errorf("parse schema %s: %w", name, err)
 	}
 	c := jsonschema.NewCompiler()
+	c.RegisterFormat(dateTimeFormat)
 	if err := c.AddResource(name, doc); err != nil {
 		return nil, fmt.Errorf("add schema %s: %w", name, err)
 	}
@@ -114,6 +115,7 @@ func collectSchemaStrings(doc any, in *interner) {
 func (v *Validator) Validate(raw []byte) error {
 	var inst any
 	dec := json.NewDecoder(bytes.NewReader(raw))
+	dec.UseNumber()
 	if err := dec.Decode(&inst); err != nil {
 		return fmt.Errorf("decode instance: %w", err)
 	}

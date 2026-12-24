@@ -25,6 +25,11 @@ const (
 	StateDone       State = "done"
 	StateRolledBack State = "rolled_back"
 	StateYielded    State = "yielded"
+
+	// stateStarting is stored (never reported) right before the first stage
+	// is written: it carries the revision to roll back to across a restart
+	// that happens between that write and the state write after it.
+	stateStarting State = "starting"
 )
 
 // Controller runs one Plan. Build it with New; it is not safe for concurrent
@@ -62,6 +67,7 @@ type Controller struct {
 
 	convergeStart time.Time // when pendingRev was written
 	restored      bool      // the stored state was read (or there is nothing to read)
+	resumeStart   bool      // a stored stateStarting set startRev; start checks what happened
 	saved         persisted // what the store holds
 }
 
@@ -118,6 +124,10 @@ func (c *Controller) restore(ctx context.Context) *Decision {
 	}
 	var p persisted
 	if json.Unmarshal(data, &p) != nil || p.Version != 1 || p.PlanHash != c.planHash() || p.State == StateInit {
+		return nil
+	}
+	if p.State == stateStarting {
+		c.startRev, c.resumeStart, c.saved = p.StartRev, true, p
 		return nil
 	}
 	c.state, c.stage, c.startRev, c.expectRev, c.pendingRev = p.State, p.Stage, p.StartRev, p.ExpectRev, p.PendingRev
@@ -234,12 +244,50 @@ func (c *Controller) step(ctx context.Context) (Decision, error) {
 }
 
 func (c *Controller) start(ctx context.Context) (Decision, error) {
-	cur, _, err := c.Policy.Store.Policy(ctx)
+	cur, data, err := c.Policy.Store.Policy(ctx)
 	if err != nil {
 		return c.emit(Decision{Action: ActionError, Reason: "policy store: " + err.Error()}), nil
 	}
-	c.startRev, c.expectRev, c.stage = cur, cur, 0
+	if c.resumeStart {
+		c.resumeStart = false
+		if cur != c.startRev {
+			return c.resumeAfterStart(cur, data), nil
+		}
+	} else {
+		c.startRev = cur
+	}
+	c.expectRev, c.stage = c.startRev, 0
+	if c.persistent() {
+		// Store the revision to roll back to before the first write: a restart
+		// right after that write must not take the staged policy for the one
+		// in force before the rollout.
+		snap := c.snapshot()
+		snap.State = stateStarting
+		if snap != c.saved {
+			b, _ := json.Marshal(snap)
+			if err := c.Persist.PutState(ctx, c.stateKey(), b); err != nil {
+				return c.emit(Decision{Action: ActionError, Reason: "state store: " + err.Error()}), nil
+			}
+			c.saved = snap
+		}
+	}
 	return c.applyStage(ctx)
+}
+
+// resumeAfterStart handles a restart between the first stage write and the
+// state write after it: the stored revision moved past startRev. If it holds
+// exactly the first stage, this controller wrote it and waits for the
+// gateways; anything else was written by someone else and the controller
+// yields.
+func (c *Controller) resumeAfterStart(cur uint64, data []byte) Decision {
+	want := c.Plan.policyFor(c.Plan.Stages[0])
+	want.Revision = cur
+	if b, err := routepolicy.Marshal(want); err == nil && string(b) == string(data) {
+		c.stage, c.expectRev, c.pendingRev, c.state, c.convergeStart = 0, cur, cur, StateConverging, c.now()
+		return c.emit(Decision{Action: ActionHold, Revision: cur, Reason: "resumed: the first stage was applied before the restart, waiting for the gateways"})
+	}
+	c.state = StateYielded
+	return c.emit(Decision{Action: ActionYield, Reason: fmt.Sprintf("the policy changed while the controller was down (revision %d, the rollout started from %d)", cur, c.startRev)})
 }
 
 // applyStage writes the current stage (or, in a dry run, pretends to).

@@ -3,6 +3,7 @@ package routertemporal
 import (
 	"context"
 	"errors"
+	"time"
 
 	"github.com/shiv3/gocpp/core/storage"
 	"go.temporal.io/sdk/activity"
@@ -76,11 +77,44 @@ func (a *remoteActivities) deliver(ctx context.Context, input routeCallActivityI
 		)
 	}
 
+	// The handler waits for the charge point's answer (up to the call
+	// timeout, 30 s by default), longer than the heartbeat timeout (10 s by
+	// default): heartbeat while it runs, or Temporal fails the attempt and
+	// retries it, sending the CALL again.
+	if activity.IsActivity(ctx) {
+		if every := heartbeatEvery(activity.GetInfo(ctx).HeartbeatTimeout); every > 0 {
+			stop := make(chan struct{})
+			defer close(stop)
+			go func() {
+				t := time.NewTicker(every)
+				defer t.Stop()
+				for {
+					select {
+					case <-stop:
+						return
+					case <-ctx.Done():
+						return
+					case <-t.C:
+						activity.RecordHeartbeat(ctx)
+					}
+				}
+			}()
+		}
+	}
 	resp, err := a.handler(ctx, input.CPID, input.Action, cloneBytes(input.Request))
 	if err != nil {
 		return routeCallActivityOutput{}, activityError(err)
 	}
 	return routeCallActivityOutput{Response: cloneBytes(resp)}, nil
+}
+
+// heartbeatEvery is the heartbeat interval for a heartbeat timeout: a third
+// of it, at least 10 ms; 0 when there is no heartbeat timeout.
+func heartbeatEvery(timeout time.Duration) time.Duration {
+	if timeout <= 0 {
+		return 0
+	}
+	return max(timeout/3, 10*time.Millisecond)
 }
 
 func activityError(err error) error {

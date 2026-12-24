@@ -59,6 +59,7 @@ type config struct {
 
 	AdminToken                           string
 	AdvertiseAdmin                       string
+	AdvertiseMetrics                     string
 	AttrSourceFile                       string
 	AttrSourceURL                        string
 	AttrSourceToken                      string
@@ -214,6 +215,7 @@ func parseConfig(args []string) (config, error) {
 	fs.IntVar(&c.MaxConnections, "max-connections", envInt("MAX_CONNECTIONS", 0), "hard cap on sessions (503 above it)")
 	adminTokenFile := fs.String("admin-token-file", env("ADMIN_TOKEN_FILE", ""), "file holding the bearer token required by the admin API and pprof (or set "+envPrefix+"ADMIN_TOKEN); required to bind --admin beyond loopback")
 	fs.StringVar(&c.AdvertiseAdmin, "advertise-admin", env("ADVERTISE_ADMIN", ""), "host:port at which gocppctl reaches this gateway's admin listener (published in the lease label \"admin\"; e.g. $(POD_NAME).gateway:9100)")
+	fs.StringVar(&c.AdvertiseMetrics, "advertise-metrics", env("ADVERTISE_METRICS", ""), "host:port at which gocppctl rollout run scrapes this gateway's metrics listener (published in the lease label \"metrics\"; e.g. $(POD_NAME).gateway:9102)")
 	fs.StringVar(&c.AttrSourceFile, "attr-source-file", env("ATTR_SOURCE_FILE", ""), "external session attributes from a YAML/JSON file (charger id -> labels), added as ext.<key>")
 	fs.StringVar(&c.AttrSourceURL, "attr-source-url", env("ATTR_SOURCE_URL", ""), "external session attributes from an HTTP GET (use {cpid} in the URL); added as ext.<key>")
 	attrTokenFile := fs.String("attr-source-token-file", env("ATTR_SOURCE_TOKEN_FILE", ""), "file holding the bearer token sent to --attr-source-url (or set "+envPrefix+"ATTR_SOURCE_TOKEN)")

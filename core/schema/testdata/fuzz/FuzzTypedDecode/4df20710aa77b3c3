@@ -1,0 +1,3 @@
+go test fuzz v1
+byte('\x01')
+[]byte("{\"currentTime\":\"2026-01-01T+0:00:00Z\",\"interval\":100,\"status\":\"Accepted\"}")

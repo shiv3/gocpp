@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/base64"
 	"errors"
+	"net"
 	"net/http"
 	"sync"
 	"time"
@@ -141,11 +142,30 @@ func (c *clientConfig) dialOptions() *websocket.DialOptions {
 		opts.HTTPHeader.Set("Authorization", "Basic "+token)
 	}
 	if c.tlsConfig != nil {
-		opts.HTTPClient = &http.Client{
-			Transport: &http.Transport{TLSClientConfig: c.tlsConfig},
-		}
+		// Same settings as the dial without a TLS config (proxy from the
+		// environment, dial and TLS handshake timeouts), with c.tlsConfig.
+		tr := defaultTransport()
+		tr.TLSClientConfig = c.tlsConfig
+		opts.HTTPClient = &http.Client{Transport: tr}
 	}
 	return opts
+}
+
+// defaultTransport is a copy of http.DefaultTransport, or a transport with
+// its settings when DefaultTransport was replaced by another RoundTripper.
+func defaultTransport() *http.Transport {
+	if t, ok := http.DefaultTransport.(*http.Transport); ok {
+		return t.Clone()
+	}
+	return &http.Transport{
+		Proxy:                 http.ProxyFromEnvironment,
+		DialContext:           (&net.Dialer{Timeout: 30 * time.Second, KeepAlive: 30 * time.Second}).DialContext,
+		ForceAttemptHTTP2:     true,
+		MaxIdleConns:          100,
+		IdleConnTimeout:       90 * time.Second,
+		TLSHandshakeTimeout:   10 * time.Second,
+		ExpectContinueTimeout: time.Second,
+	}
 }
 
 // IsConnected reports whether a live connection exists.
