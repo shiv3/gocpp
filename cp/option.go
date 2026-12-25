@@ -209,6 +209,19 @@ func WithUnlimitedMessageSize() Option {
 	return optionFunc(func(c *clientConfig) { c.dispatcher.MaxMessageSize = -1 })
 }
 
+// WithRejectDuplicateCalls answers an inbound CALL whose message id is still
+// queued or being handled on the same connection with a GenericError CALLERROR
+// instead of running its handler a second time (OCPP 2.0.1 Part 4 §4.2.3:
+// "an existing call with the same unique identifier is being handled already").
+// A peer may retry a timed-out CALL with the same id (Part 4 §4.1.4, OCPP-J 1.6
+// errata 3.1); without this option such a retry runs the operation twice, for
+// example two StartTransaction ids. The id is free again once the first CALL
+// was answered. An ErrorCodeMapper sees dispatcher.ErrorSourceDuplicateMessageID.
+// Off by default.
+func WithRejectDuplicateCalls() Option {
+	return optionFunc(func(c *clientConfig) { c.dispatcher.RejectDuplicateInboundCalls = true })
+}
+
 // WithInboundQueueSize sets the depth of the per-connection queue between the
 // socket reader and the handler dispatcher (default 4). The queue only fills
 // while all handler slots are busy; once it is full the reader stops, so replies
