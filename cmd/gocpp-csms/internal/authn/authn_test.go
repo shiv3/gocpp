@@ -42,6 +42,7 @@ func TestLoadFileAndVerify(t *testing.T) {
 	}
 
 	a := Basic(creds, false)
+	strict := Basic(creds, true)
 	r := httptest.NewRequest("GET", "/ocpp/CP1", nil)
 	if _, err := a.Authenticate(r, "CP1"); !errors.Is(err, auth.ErrUnauthorized) {
 		t.Fatalf("no credentials: %v", err)
@@ -50,12 +51,18 @@ func TestLoadFileAndVerify(t *testing.T) {
 	if id, err := All(a).Authenticate(r, "CP1"); err != nil || id.CPID != "CP1" {
 		t.Fatalf("good credentials: %+v %v", id, err)
 	}
+	// Default: another username with the right password is accepted.
 	r.SetBasicAuth("CP2", "plain:with:colons")
-	if _, err := a.Authenticate(r, "CP1"); !errors.Is(err, auth.ErrUnauthorized) {
-		t.Fatalf("username is not the charge point id: %v", err)
+	if id, err := a.Authenticate(r, "CP1"); err != nil || id.CPID != "CP1" {
+		t.Fatalf("any username allowed by default: %+v %v", id, err)
 	}
-	if _, err := Basic(creds, true).Authenticate(r, "CP1"); err != nil {
-		t.Fatalf("any username allowed: %v", err)
+	// Strict: the username must be the charge point id.
+	if _, err := strict.Authenticate(r, "CP1"); !errors.Is(err, auth.ErrUnauthorized) {
+		t.Fatalf("strict, username is not the charge point id: %v", err)
+	}
+	r.SetBasicAuth("CP1", "plain:with:colons")
+	if _, err := strict.Authenticate(r, "CP1"); err != nil {
+		t.Fatalf("strict, username is the charge point id: %v", err)
 	}
 }
 

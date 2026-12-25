@@ -375,7 +375,7 @@ func defaultAuthenticator(cfg *config.Config) (auth.Authenticator, error) {
 		if err != nil {
 			return nil, fmt.Errorf("--basic-auth-file: %w", err)
 		}
-		as = append(as, authn.Basic(creds, cfg.BasicAuthAnyUsername))
+		as = append(as, authn.Basic(creds, cfg.BasicAuthStrictUsername))
 	}
 	if cfg.MTLSMatchCPID {
 		as = append(as, authn.CertMatchesCPID())

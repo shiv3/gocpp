@@ -261,16 +261,21 @@ func TestControlToken(t *testing.T) {
 	}
 }
 
-// A registered charge point must use its identity as the Basic Auth username.
-func TestPrivateModeRequiresUsernameEqualToCPID(t *testing.T) {
+// By default a registered charge point is admitted with any Basic Auth
+// username; --basic-auth-strict-username requires its identity.
+func TestPrivateModeUsernameCheck(t *testing.T) {
 	s, _ := start(t, "--hosted-mode", "private")
 	creds := decodeResult[Credentials](t, expectStatus(t, s, http.MethodPost, "/registrations", `{"cpId":"CP1","displayName":"Garage"}`, http.StatusCreated))
-	if _, err := s.Dial("CP1", "/ocpp/CP1", cp.WithBasicAuth("CP2", creds.Password)); err == nil || !strings.Contains(err.Error(), "401") {
+	s.MustDial("CP1", "/ocpp/CP1", cp.WithBasicAuth("CP2", creds.Password))
+	s.MustDial("CP1", "/ocpp/CP1", cp.WithBasicAuth("CP1", creds.Password))
+	if _, err := s.Dial("CP1", "/ocpp/CP1", cp.WithBasicAuth("CP1", "wrong")); err == nil || !strings.Contains(err.Error(), "401") {
+		t.Fatalf("wrong password: %v, want 401", err)
+	}
+
+	strict, _ := start(t, "--hosted-mode", "private", "--basic-auth-strict-username")
+	creds = decodeResult[Credentials](t, expectStatus(t, strict, http.MethodPost, "/registrations", `{"cpId":"CP1","displayName":"Garage"}`, http.StatusCreated))
+	if _, err := strict.Dial("CP1", "/ocpp/CP1", cp.WithBasicAuth("CP2", creds.Password)); err == nil || !strings.Contains(err.Error(), "401") {
 		t.Fatalf("wrong username: %v, want 401", err)
 	}
-	s.MustDial("CP1", "/ocpp/CP1", cp.WithBasicAuth("CP1", creds.Password))
-
-	lax, _ := start(t, "--hosted-mode", "private", "--basic-auth-any-username")
-	creds = decodeResult[Credentials](t, expectStatus(t, lax, http.MethodPost, "/registrations", `{"cpId":"CP1","displayName":"Garage"}`, http.StatusCreated))
-	lax.MustDial("CP1", "/ocpp/CP1", cp.WithBasicAuth("CP2", creds.Password))
+	strict.MustDial("CP1", "/ocpp/CP1", cp.WithBasicAuth("CP1", creds.Password))
 }
