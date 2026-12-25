@@ -6,6 +6,32 @@ All notable changes to this project are documented here. The format is based on
 
 ## [Unreleased]
 
+## [0.5.0] - 2026-12-25
+
+Modules tagged with this release: `addons/link-grpc`, `addons/link-nats`,
+`addons/registry-redis`, `addons/rollout`, `cmd/gocpp-gateway` and `cmd/gocppctl` at
+`v0.5.0`; `addons/router-redis` at `v0.2.0`; `addons/router-nats` and
+`addons/router-temporal` at `v0.1.2`. The drop-in for ocpp-go follows as
+`compat/ocppgo/v0.19.0-gocpp.4`.
+
+Defaults that change on upgrade (details in the entries below):
+
+- OCPP 2.0.1 / 2.1 date-times written by the typed APIs are UTC with at most three
+  fractional digits. 1.6 is unchanged.
+- An action the OCPP version defines but that has no handler is answered `NotSupported`,
+  not `NotImplemented`. To keep the old code: `WithErrorCodeMapper` returning
+  `NotImplemented` for `ErrorSourceUnknownAction`.
+- Schema rejections carry a short `errorDescription`; every description is cut to 255 bytes.
+- A 401 from `auth.BasicAuth` carries `WWW-Authenticate`.
+- A subprotocol offered in another case (`OCPP1.6`) runs as the matching OCPP version.
+- The WebSocket ping interval is 30 s instead of 54 s.
+- After the caller's context ends, a CALL that was sent keeps its slot until the answer
+  or the call timeout.
+- A frame that is not valid JSON is answered instead of only logged.
+- Strict schema validation is stricter about date-times, exact integers and data after
+  the JSON value.
+- API: a `schema.ViolationError` value can no longer be compared with `==`; pointers can.
+
 ### Added
 
 - `gocpp-csms serve --basic-auth-strict-username` (`GOCPP_CSMS_BASIC_AUTH_STRICT_USERNAME`): `--basic-auth-file` and hosted private mode refuse an HTTP Basic Auth username other than the charge point id with 401, as OCPP 2.0.1/2.1 Part 2 A00.FR.204 and A00.FR.207 (and OCPP-J 1.6 §6.2.2) specify. Default off keeps checking the password only.
