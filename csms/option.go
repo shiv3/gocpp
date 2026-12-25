@@ -178,6 +178,12 @@ func WithWriteTimeout(d time.Duration) Option {
 }
 
 // WithSubProtocols sets the offered WebSocket subprotocols (in preference order).
+// When a charge point offers several, the server's order decides: the first
+// entry here that the client offers is chosen, even if the client listed
+// another one first (OCPP 2.0.1 Part 4 §3.1.2 has the client list versions "in
+// order of preference" but leaves the choice to the server). Names match
+// case-insensitively, as the WebSocket library selects them; the connection's
+// Version() is the canonical one, Subprotocol() keeps the client's spelling.
 func WithSubProtocols(p ...string) Option {
 	return optionFunc(func(c *serverConfig) { c.subProtocols = p })
 }
