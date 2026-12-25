@@ -13,6 +13,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/coder/websocket"
+	"github.com/shiv3/gocpp/core/auth"
 	"github.com/shiv3/gocpp/core/dispatcher"
 	"github.com/shiv3/gocpp/core/observability"
 	"github.com/shiv3/gocpp/core/ocppj"
@@ -261,7 +262,11 @@ func (s *Server) serveWS(w http.ResponseWriter, r *http.Request) {
 		id, err := s.cfg.auth.Authenticate(r, cpID)
 		if err != nil {
 			s.upgradeResult("auth_rejected")
-			http.Error(w, "unauthorized", http.StatusUnauthorized)
+			status := auth.HTTPStatus(err)
+			if ch, ok := s.cfg.auth.(auth.Challenger); ok && status == http.StatusUnauthorized {
+				w.Header().Set("WWW-Authenticate", ch.Challenge())
+			}
+			http.Error(w, refusalText(status), status)
 			return
 		}
 		if id.CPID != "" {
@@ -981,5 +986,17 @@ func (s *Server) knownAction() func(string) bool {
 			return ok
 		}
 		return false
+	}
+}
+
+// refusalText is the body of an upgrade refused by the authenticator.
+func refusalText(status int) string {
+	switch status {
+	case http.StatusNotFound:
+		return "unknown charge point"
+	case http.StatusForbidden:
+		return "forbidden"
+	default:
+		return "unauthorized"
 	}
 }
