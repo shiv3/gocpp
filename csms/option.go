@@ -400,6 +400,24 @@ func WithRejectDuplicateCalls() Option {
 	return optionFunc(func(c *serverConfig) { c.dispatcher.RejectDuplicateInboundCalls = true })
 }
 
+// WithOrderedInbound handles the inbound CALLs and SENDs of one connection
+// strictly one after the other, in arrival order, and answers them in that
+// order (dispatcher.Config.MaxConcurrentHandlers = 1; the default runs up to 16
+// at once per connection). A conforming peer has at most one CALL outstanding
+// (OCPP 2.0.1 Part 4 §4.1.1), so this costs it nothing; it matters when the
+// peer sends its next CALL after its own timeout while the previous handler
+// still runs, or sends 2.1 SENDs, and the application relies on processing
+// order (TransactionEvent seqNo, "last status wins").
+// On a gateway (split mode) the forward of a CALL holds its slot until the
+// processing tier answered, so CALLs of one charge point also reach the
+// backends one at a time; SENDs are handed to the link in order but are not
+// awaited.
+// Frames that arrive while a handler runs wait in the inbound queue
+// (WithInboundQueueSize); once it is full the reader stops. Off by default.
+func WithOrderedInbound() Option {
+	return optionFunc(func(c *serverConfig) { c.dispatcher.MaxConcurrentHandlers = 1 })
+}
+
 // WithInboundQueueSize sets the depth of the per-connection queue between the
 // socket reader and the handler dispatcher (default 4). The queue only fills
 // while all handler slots are busy; once it is full the reader stops, so replies
