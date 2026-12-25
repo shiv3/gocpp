@@ -55,7 +55,7 @@ may need small edits — see
 Add one `replace` line to your `go.mod`:
 
 ```
-replace github.com/lorenzodonini/ocpp-go => github.com/shiv3/gocpp/compat/ocppgo v0.19.0-gocpp.3
+replace github.com/lorenzodonini/ocpp-go => github.com/shiv3/gocpp/compat/ocppgo v0.19.0-gocpp.4
 ```
 
 Then `go mod tidy` and build as before. What changes at runtime (server side):
