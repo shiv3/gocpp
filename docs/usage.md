@@ -315,6 +315,10 @@ v16client.NewCSMS(conn).GetConfigurationAsync(ctx, req, func(resp v16msg.GetConf
   bounded by the caller's ctx. `WithSerializedCalls()` is kept as an
   explicit no-op; `WithConcurrentCalls()` opts out (non-compliant, many chargers drop
   or mis-handle concurrent requests).
+- `cp.WithRetryBackOff(cp.RetryBackOff{WaitMinimum, RandomRange, RepeatTimes})` makes `Run`
+  reconnect on the OCPP schedule (2.0.1 Part 4 §5.4, the OCPPCommCtrlr RetryBackOff*
+  variables); `client.SetRetryBackOff` applies a changed variable from the next attempt.
+  Without it `Run` uses the exponential back-off of `WithReconnectBackoff`.
 - `cp.WithOfflineQueue(capacity)` queues CP-originated calls while disconnected and flushes
   them FIFO on reconnect; a full queue returns `ocppj.ErrQueueFull`. Disabled (fail-fast with
   `ocppj.ErrNotConnected`) when capacity ≤ 0. By default a CALL that was already in flight

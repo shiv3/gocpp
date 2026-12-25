@@ -37,6 +37,10 @@ type Client struct {
 	hbMu         sync.Mutex
 	hbChanged    chan struct{}
 	hbConn       *dispatcher.Conn // the connection whose heartbeat loop runs
+
+	// retry is the OCPP reconnect schedule (WithRetryBackOff, SetRetryBackOff);
+	// nil means the exponential back-off of WithReconnectBackoff.
+	retry atomic.Pointer[RetryBackOff]
 }
 
 // NewClient creates a charge point client. Call Connect or Run to establish.
@@ -86,6 +90,9 @@ func NewClient(cpID, csmsURL string, opts ...Option) *Client {
 	client.hbInterval.Store(int64(cfg.heartbeatInterval))
 	client.pingInterval.Store(int64(cfg.dispatcher.PingInterval))
 	client.hbChanged = make(chan struct{})
+	if cfg.retryBackOff != nil {
+		client.retry.Store(cfg.retryBackOff)
+	}
 	return client
 }
 
@@ -380,6 +387,9 @@ func (c *Client) Run(ctx context.Context) error {
 // MaxElapsedTime is 15 minutes, which would silently end Run for a charge point
 // that has been up longer than that; we default to unlimited instead.
 func (c *Client) newBackOff() backoff.BackOff {
+	if c.retry.Load() != nil {
+		return &retrySchedule{cfg: &c.retry}
+	}
 	bo := backoff.NewExponentialBackOff()
 	if c.cfg.reconnectInitial > 0 {
 		bo.InitialInterval = c.cfg.reconnectInitial

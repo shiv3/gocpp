@@ -34,6 +34,7 @@ type clientConfig struct {
 	reconnectInitial     time.Duration
 	reconnectMax         time.Duration
 	reconnectMaxElapsed  time.Duration
+	retryBackOff         *RetryBackOff
 	onConnect            func()
 	onDisconnect         func(error)
 	onReconnect          func()
