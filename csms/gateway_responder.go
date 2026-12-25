@@ -81,7 +81,8 @@ func (c *serverConfig) buildEdgeResponders() map[string]EdgeResponder {
 
 // heartbeatPayload is the Heartbeat CALLRESULT for now.
 func heartbeatPayload(now time.Time, enc schema.TimeEncoding) []byte {
-	ts := now.UTC().Format(time.RFC3339Nano)
+	// At most three fractional digits in UTC (OCPP 2.0.1 Part 2 §2.1 dateTime).
+	ts := now.UTC().Truncate(time.Millisecond).Format(time.RFC3339Nano)
 	if out, ok := enc.Format(ts); ok {
 		ts = out
 	}

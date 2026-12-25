@@ -42,7 +42,7 @@ func on[Req, Resp any](s *Server, v ocppj.Version, m ocppj.Message[Req, Resp], h
 		if err != nil {
 			return nil, err
 		}
-		return codec.Marshal(resp)
+		return codec.MarshalWire(resp)
 	}
 	// The same closure is kept in a table typed on *Conn so that a processing
 	// tier behind a gateway can run it with a Conn that is not backed by a
@@ -118,7 +118,7 @@ func Call[Req, Resp any](ctx context.Context, c *Conn, m ocppj.Message[Req, Resp
 	if err := dispatcher.CheckDirection(dispatcher.RoleCSMS, dispatcher.OpCall, m.Direction); err != nil {
 		return zero, err
 	}
-	reqPayload, err := codec.Marshal(req)
+	reqPayload, err := codec.MarshalWire(req)
 	if err != nil {
 		return zero, fmt.Errorf("marshal request: %w", err)
 	}
@@ -141,7 +141,7 @@ func CallAsync[Req, Resp any](ctx context.Context, c *Conn, m ocppj.Message[Req,
 	if err := dispatcher.CheckDirection(dispatcher.RoleCSMS, dispatcher.OpCall, m.Direction); err != nil {
 		return err
 	}
-	reqPayload, err := codec.Marshal(req)
+	reqPayload, err := codec.MarshalWire(req)
 	if err != nil {
 		return fmt.Errorf("marshal request: %w", err)
 	}
