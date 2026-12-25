@@ -2,7 +2,6 @@ package csms
 
 import (
 	"context"
-	"github.com/shiv3/gocpp/internal/actionset"
 	"log/slog"
 	"net/http"
 	"net/netip"
@@ -18,6 +17,7 @@ import (
 	"github.com/shiv3/gocpp/core/storage/memory"
 	"github.com/shiv3/gocpp/core/transport"
 	"github.com/shiv3/gocpp/gateway"
+	"github.com/shiv3/gocpp/internal/actionset"
 	"go.opentelemetry.io/otel/trace"
 )
 

@@ -2,7 +2,6 @@ package cp
 
 import (
 	"crypto/tls"
-	"github.com/shiv3/gocpp/internal/actionset"
 	"log/slog"
 	"net/http"
 	"time"
@@ -12,6 +11,7 @@ import (
 	"github.com/shiv3/gocpp/core/ocppj/signing"
 	"github.com/shiv3/gocpp/core/schema"
 	"github.com/shiv3/gocpp/core/transport"
+	"github.com/shiv3/gocpp/internal/actionset"
 )
 
 type clientConfig struct {
