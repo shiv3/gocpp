@@ -43,6 +43,10 @@ func FuzzParseRoundTrip(f *testing.F) {
 		if (fr.Type == MessageTypeCallError || fr.Type == MessageTypeCallResultError) && len(fr.ErrData) == 0 {
 			fr.ErrData = []byte("{}")
 		}
+		// Descriptions are bounded to string[255] by design (OCPP 2.0.1 Part 4 §4.2.3).
+		if fr.Type == MessageTypeCallError || fr.Type == MessageTypeCallResultError {
+			fr.ErrDesc = boundDescription(fr.ErrDesc)
+		}
 		out, err := encodeFrame(fr)
 		if err != nil {
 			t.Fatalf("input %q parsed as %#v but cannot be encoded: %v", raw, fr, err)

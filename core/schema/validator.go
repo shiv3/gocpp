@@ -8,8 +8,11 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
+	"strconv"
+	"strings"
 
 	"github.com/santhosh-tekuri/jsonschema/v6"
+	"github.com/santhosh-tekuri/jsonschema/v6/kind"
 )
 
 // Validator validates raw JSON against a compiled OCPP schema.
@@ -151,10 +154,43 @@ type ViolationError struct {
 	// AtRoot reports that the violation is on the payload itself rather than on
 	// one of its properties (for example a payload that is not a JSON object).
 	AtRoot bool
-	err    error
+	// Pointer is the JSON pointer of the first leaf violation ("" for the root).
+	Pointer string
+	// Missing lists the absent properties of a "required" violation.
+	Missing []string
+	err     error
 }
 
 func (e *ViolationError) Error() string { return e.err.Error() }
+
+// Description is a short, single-line text for a CALLERROR errorDescription
+// (OCPP-J 1.6 §4.2.3 and OCPP 2.0.1 Part 4 §4.2.3: string[255]): the keyword
+// and location of the first violation, for example
+// `schema violation (required) at /: missing "connectorId"`. Unlike Error it
+// names neither the schema file nor its URL, so it does not disclose the
+// server's paths, and it does not list every violation.
+func (e *ViolationError) Description() string {
+	var b strings.Builder
+	b.WriteString("schema violation")
+	if e.Keyword != "" {
+		b.WriteString(" (" + e.Keyword + ")")
+	}
+	ptr := e.Pointer
+	if ptr == "" {
+		ptr = "/"
+	}
+	b.WriteString(" at " + strconv.Quote(ptr))
+	if len(e.Missing) > 0 {
+		b.WriteString(": missing")
+		for i, m := range e.Missing {
+			if i > 0 {
+				b.WriteString(",")
+			}
+			b.WriteString(" " + strconv.Quote(m))
+		}
+	}
+	return b.String()
+}
 func (e *ViolationError) Unwrap() error { return e.err }
 
 // newViolation wraps wrapped in a ViolationError carrying the keyword of the
@@ -168,7 +204,23 @@ func newViolation(wrapped, verr error) error {
 		if len(leaves) > 0 {
 			ve.Keyword = keywordOf(leaves[0])
 			ve.AtRoot = len(leaves[0].InstanceLocation) == 0
+			if !ve.AtRoot {
+				ve.Pointer = jsonPointer(leaves[0].InstanceLocation)
+			}
+			if req, ok := leaves[0].ErrorKind.(*kind.Required); ok {
+				ve.Missing = append([]string(nil), req.Missing...)
+			}
 		}
 	}
 	return ve
+}
+
+// jsonPointer renders an instance location as an RFC 6901 JSON pointer.
+func jsonPointer(loc []string) string {
+	var b strings.Builder
+	esc := strings.NewReplacer("~", "~0", "/", "~1")
+	for _, t := range loc {
+		b.WriteString("/" + esc.Replace(t))
+	}
+	return b.String()
 }

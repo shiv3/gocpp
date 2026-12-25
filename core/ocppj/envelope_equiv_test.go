@@ -208,9 +208,9 @@ func encodeReference(t testing.TB, c encCase) map[string][]byte {
 	return map[string][]byte{
 		"call":        ref(int(Call), c.msgID, c.action, json.RawMessage(c.payload)),
 		"result":      ref(int(CallResult), c.msgID, json.RawMessage(c.payload)),
-		"error":       ref(int(MessageTypeCallError), c.msgID, c.code, c.desc, json.RawMessage(det)),
+		"error":       ref(int(MessageTypeCallError), c.msgID, c.code, boundDescription(c.desc), json.RawMessage(det)),
 		"send":        ref(int(Send), c.msgID, c.action, json.RawMessage(c.payload)),
-		"resulterror": ref(int(MessageTypeCallResultError), c.msgID, c.code, c.desc, json.RawMessage(det)),
+		"resulterror": ref(int(MessageTypeCallResultError), c.msgID, c.code, boundDescription(c.desc), json.RawMessage(det)),
 		"signedcall":  ref(int(Call), c.msgID, c.action+signedSuffix, json.RawMessage(c.payload)),
 		"signedsend":  ref(int(Send), c.msgID, c.action+signedSuffix, json.RawMessage(c.payload)),
 	}

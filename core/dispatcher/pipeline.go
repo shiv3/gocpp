@@ -4,8 +4,10 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strings"
 
 	"github.com/shiv3/gocpp/core/ocppj"
+	"github.com/shiv3/gocpp/core/schema"
 	"go.opentelemetry.io/otel/attribute"
 )
 
@@ -102,7 +104,7 @@ func (p *Pipeline) RunCall(ctx context.Context, frame *ocppj.Frame, h func(ctx c
 	}
 	reqPayload, herr := p.ValidateInbound(ctx, frame.Action, "request", decoded)
 	if herr != nil {
-		p.builtin(&out, "schema_invalid", ErrorSourceSchema, frame.Action, herr, ocppj.NewCallError(SchemaErrorCode(herr), herr.Error(), nil))
+		p.builtin(&out, "schema_invalid", ErrorSourceSchema, frame.Action, herr, ocppj.NewCallError(SchemaErrorCode(herr), schemaDescription(herr), nil))
 		return out
 	}
 
@@ -341,4 +343,25 @@ func (p *Pipeline) RunSend(ctx context.Context, frame *ocppj.Frame, h func(ctx c
 		p.cfg.Logger.WarnContext(ctx, "SEND handler error",
 			"cp_id", p.cpID, "action", frame.Action, "err", err)
 	}
+}
+
+// schemaDescription is the errorDescription of a schema rejection: the short
+// form of a *schema.ViolationError, which names no schema file or server path,
+// or the first line of a custom validator's error. The full error stays available to an ErrorCodeMapper and
+// to the logs.
+func schemaDescription(err error) string {
+	var ve *schema.ViolationError
+	if errors.As(err, &ve) {
+		return ve.Description()
+	}
+	// A custom SchemaValidate hook owns its error text; keep its first line
+	// (the encoder bounds the length).
+	if err == nil {
+		return "invalid payload"
+	}
+	msg, _, _ := strings.Cut(err.Error(), "\n")
+	if msg == "" {
+		return "invalid payload"
+	}
+	return msg
 }
