@@ -8,6 +8,7 @@ import (
 	"net"
 	"net/http"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/cenkalti/backoff/v4"
@@ -28,6 +29,14 @@ type Client struct {
 	mu    sync.RWMutex
 	conn  *dispatcher.Conn
 	queue *outboundQueue
+
+	// Run-time settings (SetHeartbeatInterval, SetPingInterval), read by every
+	// connection; hbChanged is closed and replaced on each heartbeat change.
+	hbInterval   atomic.Int64
+	pingInterval atomic.Int64
+	hbMu         sync.Mutex
+	hbChanged    chan struct{}
+	hbConn       *dispatcher.Conn // the connection whose heartbeat loop runs
 }
 
 // NewClient creates a charge point client. Call Connect or Run to establish.
@@ -74,7 +83,46 @@ func NewClient(cpID, csmsURL string, opts ...Option) *Client {
 	if cfg.offlineQueueCapacity > 0 {
 		client.queue = newOutboundQueue(cfg.offlineQueueCapacity, cfg.dispatcher.CallTimeout, cfg.retryInFlight)
 	}
+	client.hbInterval.Store(int64(cfg.heartbeatInterval))
+	client.pingInterval.Store(int64(cfg.dispatcher.PingInterval))
+	client.hbChanged = make(chan struct{})
 	return client
+}
+
+// SetHeartbeatInterval changes the interval of the automatic Heartbeat
+// (WithHeartbeatInterval) at run time, for the current connection and every
+// later one; d <= 0 stops it. A station applies the interval of an accepted
+// BootNotificationResponse this way (OCPP 2.0.1 Part 2 B01.FR.04; OCPP 1.6
+// §4.2 BootNotification: "the interval"), or a later change of
+// HeartbeatInterval. The next Heartbeat is sent d after the call.
+func (c *Client) SetHeartbeatInterval(d time.Duration) {
+	c.hbInterval.Store(int64(d))
+	c.hbMu.Lock()
+	close(c.hbChanged)
+	c.hbChanged = make(chan struct{})
+	c.hbMu.Unlock()
+	if conn := c.current(); conn != nil && conn.Context().Err() == nil {
+		c.startHeartbeat(conn)
+	}
+}
+
+// SetPingInterval changes the WebSocket ping interval (WithWebSocketPingInterval)
+// at run time, for the current connection and every later one; d <= 0 stops
+// the client's pings (OCPP 2.0.1 Part 4 §8.4 and OCPP-J 1.6 §7:
+// WebSocketPingInterval is writable, 0 disables client pings). Keep d below the
+// read timeout (WithWebSocketReadTimeout) unless the CSMS pings, or an idle link
+// is closed.
+func (c *Client) SetPingInterval(d time.Duration) {
+	c.pingInterval.Store(int64(d))
+	if conn := c.current(); conn != nil {
+		conn.SetPingInterval(d)
+	}
+}
+
+func (c *Client) heartbeatChanged() <-chan struct{} {
+	c.hbMu.Lock()
+	defer c.hbMu.Unlock()
+	return c.hbChanged
 }
 
 // Connect establishes a single connection (no auto-reconnect).
@@ -109,22 +157,81 @@ func (c *Client) connect(ctx context.Context, reconnected, watch bool) (*dispatc
 		return nil, ocppj.ErrVersionMismatch
 	}
 	ws := transport.NewCoderWSWithLimit(wsConn, c.cfg.dispatcher.MaxMessageSize)
-	dconn = dispatcher.NewConn(c.id, ws, c.cfg.dispatcher, c.reg)
+	dcfg := c.cfg.dispatcher
+	ping := time.Duration(c.pingInterval.Load())
+	dcfg.PingInterval = ping
+	dconn = dispatcher.NewConn(c.id, ws, dcfg, c.reg)
 	dconn.Start(context.Background())
 	c.startHeartbeat(dconn)
 	c.handleConnected(dconn, reconnected)
+	// Settings changed while this connection was being set up.
+	if now := time.Duration(c.pingInterval.Load()); now != ping {
+		dconn.SetPingInterval(now)
+	}
+	c.startHeartbeat(dconn)
 	if watch {
 		go c.watchConn(dconn)
 	}
 	return dconn, nil
 }
 
+// startHeartbeat starts the Heartbeat loop for dconn when an interval is set;
+// SetHeartbeatInterval starts it later otherwise.
+// Idempotent: it starts at most one loop per connection.
 func (c *Client) startHeartbeat(dconn *dispatcher.Conn) {
-	dconn.StartKeepalive(c.cfg.heartbeatInterval, func(ctx context.Context) {
-		if _, err := dispatcher.DoCall(ctx, dconn, "Heartbeat", []byte("{}")); err != nil && ctx.Err() == nil {
-			c.cfg.dispatcher.Logger.WarnContext(ctx, "heartbeat failed", "err", err)
+	c.hbMu.Lock()
+	start := c.hbInterval.Load() > 0 && c.hbConn != dconn
+	if start {
+		c.hbConn = dconn
+	}
+	c.hbMu.Unlock()
+	if start {
+		go c.heartbeatLoop(dconn)
+	}
+}
+
+// heartbeatLoop sends Heartbeat on dconn every hbInterval, following
+// SetHeartbeatInterval, until the connection ends or the interval becomes 0.
+func (c *Client) heartbeatLoop(dconn *dispatcher.Conn) {
+	ctx := dconn.Context()
+	for {
+		changed := c.heartbeatChanged()
+		d := time.Duration(c.hbInterval.Load())
+		if d <= 0 {
+			c.hbMu.Lock()
+			if c.hbInterval.Load() <= 0 { // re-read: a concurrent Set may have stored a new interval
+				if c.hbConn == dconn {
+					c.hbConn = nil
+				}
+				c.hbMu.Unlock()
+				return
+			}
+			c.hbMu.Unlock()
+			continue
 		}
-	})
+		if !c.heartbeatEvery(ctx, dconn, d, changed) {
+			return
+		}
+	}
+}
+
+// heartbeatEvery sends Heartbeat every d until changed is closed (true) or the
+// connection ends (false).
+func (c *Client) heartbeatEvery(ctx context.Context, dconn *dispatcher.Conn, d time.Duration, changed <-chan struct{}) bool {
+	t := time.NewTicker(d)
+	defer t.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return false
+		case <-changed:
+			return true
+		case <-t.C:
+			if _, err := dispatcher.DoCall(ctx, dconn, "Heartbeat", []byte("{}")); err != nil && ctx.Err() == nil {
+				c.cfg.dispatcher.Logger.WarnContext(ctx, "heartbeat failed", "err", err)
+			}
+		}
+	}
 }
 
 func (c *clientConfig) dialOptions() *websocket.DialOptions {
