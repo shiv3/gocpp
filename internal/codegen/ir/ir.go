@@ -81,6 +81,11 @@ type Struct struct {
 type Enum struct {
 	GoName string
 	Values []string // wire values
+	// Untyped renders the constants as untyped string constants. Used for the
+	// named "...EnumType" definitions of the 2.x schemas, whose fields stay
+	// plain strings: an untyped constant assigns to such a field today and to
+	// the named type should the field type change later.
+	Untyped bool
 }
 
 // Message binds a request/response struct pair to an action and direction.
