@@ -279,3 +279,33 @@ func TestPrivateModeUsernameCheck(t *testing.T) {
 	}
 	strict.MustDial("CP1", "/ocpp/CP1", cp.WithBasicAuth("CP1", creds.Password))
 }
+
+// A refused upgrade (wrong password, 401) does not keep a slot or a pending
+// entry: with the limit reached, a registered id that is refused is answered 401
+// (not 429, as the same id needs no slot), and afterwards the connected id
+// still replaces its session and no pending upgrade is left behind.
+func TestConnectionLimit_RefusedUpgradeLeavesNoPending(t *testing.T) {
+	s, e := start(t, "--hosted-mode", "private", "--hosted-connection-limit", "1")
+	c1 := decodeResult[Credentials](t, expectStatus(t, s, http.MethodPost, "/registrations", `{"cpId":"CP1","displayName":"one"}`, http.StatusCreated))
+	c2 := decodeResult[Credentials](t, expectStatus(t, s, http.MethodPost, "/registrations", `{"cpId":"CP2","displayName":"two"}`, http.StatusCreated))
+	s.MustDial("CP1", "/ocpp/CP1", cp.WithBasicAuth("CP1", c1.Password))
+	servertest.WaitFor(t, "CP1 counted as connected", func() bool {
+		return decodeResult[InstanceInfo](t, expectStatus(t, s, http.MethodGet, "/instance", "", 200)).ActiveConnections == 1
+	})
+
+	if _, err := s.Dial("CP2", "/ocpp/CP2", cp.WithBasicAuth("CP2", c2.Password)); err == nil || !strings.Contains(err.Error(), "429") {
+		t.Fatalf("another id at the limit: %v, want 429", err)
+	}
+	for i := 0; i < 3; i++ {
+		if _, err := s.Dial("CP1", "/ocpp/CP1", cp.WithBasicAuth("CP1", "wrong")); err == nil || !strings.Contains(err.Error(), "401") {
+			t.Fatalf("connected id, wrong password: %v, want 401", err)
+		}
+	}
+	s.MustDial("CP1", "/ocpp/CP1", cp.WithBasicAuth("CP1", c1.Password))
+
+	servertest.WaitFor(t, "no pending upgrade", func() bool {
+		e.inst.mu.Lock()
+		defer e.inst.mu.Unlock()
+		return e.inst.pending == 0 && len(e.inst.pendingIDs) == 0
+	})
+}
