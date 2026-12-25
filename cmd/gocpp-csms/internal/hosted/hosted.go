@@ -125,9 +125,10 @@ func (e *Extension) Setup(h *server.Hooks) error {
 		prefix:     withSlash(h.Config.PathPrefix),
 		conns:      map[*csms.Conn]struct{}{},
 		ids:        map[string]int{},
+		pendingIDs: map[string]int{},
 	}
 	in.limit.Store(int64(e.limit))
-	in.auth = &authenticator{reg: reg, builtin: h.Authenticator(), static: static, mtls: h.Config.MTLSMatchCPID}
+	in.auth = &authenticator{reg: reg, builtin: h.Authenticator(), static: static, mtls: h.Config.MTLSMatchCPID, strictUsername: h.Config.BasicAuthStrictUsername}
 	e.inst = in
 
 	h.SetAuthenticator(in.auth)
@@ -156,6 +157,9 @@ type Instance struct {
 	conns   map[*csms.Conn]struct{}
 	ids     map[string]int // connected charge point ids
 	pending int            // upgrades admitted and not yet connected or failed
+	// pendingIDs counts the pending upgrades by charge point id, so a redial
+	// of an id whose upgrade is still pending replaces it without a slot.
+	pendingIDs map[string]int
 }
 
 // Registry returns the charge point registry.
@@ -196,9 +200,10 @@ func (in *Instance) disconnected(c *csms.Conn) {
 
 // admit refuses an upgrade with 429 and Retry-After once the connection
 // limit is reached. A charge point id that is already connected replaces its
-// session and needs no slot. The upgrade counts as pending until the
-// handler returns; the server publishes the connection (OnConnect) before
-// that, so the count never dips while a session is being set up.
+// session and needs no slot, and so does an id whose earlier upgrade is
+// still pending (both end as one session). The upgrade counts as pending
+// until the handler returns; the server publishes the connection (OnConnect)
+// before that, so the count never dips while a session is being set up.
 func (in *Instance) admit(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		limit := int(in.limit.Load())
@@ -206,9 +211,10 @@ func (in *Instance) admit(next http.Handler) http.Handler {
 			next.ServeHTTP(w, r)
 			return
 		}
-		cpID, _ := in.cpidOf(r)
+		cpID, ok := in.cpidOf(r)
 		in.mu.Lock()
-		if in.ids[cpID] == 0 && len(in.conns)+in.pending >= limit {
+		sameID := ok && (in.ids[cpID] > 0 || in.pendingIDs[cpID] > 0)
+		if !sameID && len(in.conns)+in.pending >= limit {
 			in.mu.Unlock()
 			in.logger.Info("connection refused: connection limit reached", "cp_id", cpID, "limit", limit)
 			w.Header().Set("Retry-After", "30")
@@ -216,10 +222,18 @@ func (in *Instance) admit(next http.Handler) http.Handler {
 			return
 		}
 		in.pending++
+		if ok {
+			in.pendingIDs[cpID]++
+		}
 		in.mu.Unlock()
 		defer func() {
 			in.mu.Lock()
 			in.pending--
+			if ok {
+				if in.pendingIDs[cpID]--; in.pendingIDs[cpID] <= 0 {
+					delete(in.pendingIDs, cpID)
+				}
+			}
 			in.mu.Unlock()
 		}()
 		next.ServeHTTP(w, r)
@@ -277,10 +291,11 @@ func (in *Instance) WSURL(cpID string) string { return in.baseURL() + url.PathEs
 //     lists it, through the built-in authenticator; anything else is
 //     refused with 401. A registration wins over a static entry of the same id.
 type authenticator struct {
-	reg     *Registry
-	builtin auth.Authenticator
-	static  authn.Credentials
-	mtls    bool
+	reg            *Registry
+	builtin        auth.Authenticator
+	static         authn.Credentials
+	mtls           bool
+	strictUsername bool // --basic-auth-strict-username
 }
 
 func (a *authenticator) Authenticate(r *http.Request, cpID string) (auth.Identity, error) {
@@ -289,7 +304,10 @@ func (a *authenticator) Authenticate(r *http.Request, cpID string) (auth.Identit
 	}
 	if _, ok := a.reg.Lookup(cpID); ok {
 		user, password, ok := r.BasicAuth()
-		if !ok || !a.reg.Verify(cpID, password) {
+		// With --basic-auth-strict-username the username must be the charge
+		// point identity (2.0.1 Part 2 A00.FR.204, A00.FR.207), checked before
+		// the password hash.
+		if !ok || (a.strictUsername && user != cpID) || !a.reg.Verify(cpID, password) {
 			return auth.Identity{}, auth.ErrUnauthorized
 		}
 		if a.mtls {

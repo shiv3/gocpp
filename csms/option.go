@@ -17,6 +17,7 @@ import (
 	"github.com/shiv3/gocpp/core/storage/memory"
 	"github.com/shiv3/gocpp/core/transport"
 	"github.com/shiv3/gocpp/gateway"
+	"github.com/shiv3/gocpp/internal/actionset"
 	"go.opentelemetry.io/otel/trace"
 )
 
@@ -96,7 +97,7 @@ type serverConfig struct {
 
 func defaultServerConfig() serverConfig {
 	return serverConfig{
-		dispatcher:      dispatcher.DefaultConfig(),
+		dispatcher:      defaultDispatcherConfig(),
 		subProtocols:    []string{"ocpp1.6"},
 		compressionMode: transport.CompressionNoContextTakeover,
 		ioReadBuffer:    defaultIOReadBuffer,
@@ -178,6 +179,12 @@ func WithWriteTimeout(d time.Duration) Option {
 }
 
 // WithSubProtocols sets the offered WebSocket subprotocols (in preference order).
+// When a charge point offers several, the server's order decides: the first
+// entry here that the client offers is chosen, even if the client listed
+// another one first (OCPP 2.0.1 Part 4 §3.1.2 has the client list versions "in
+// order of preference" but leaves the choice to the server). Names match
+// case-insensitively, as the WebSocket library selects them; the connection's
+// Version() is the canonical one, Subprotocol() keeps the client's spelling.
 func WithSubProtocols(p ...string) Option {
 	return optionFunc(func(c *serverConfig) { c.subProtocols = p })
 }
@@ -387,6 +394,37 @@ func WithMaxConnections(n int) Option {
 	})
 }
 
+// WithRejectDuplicateCalls answers an inbound CALL whose message id is still
+// queued or being handled on the same connection with a GenericError CALLERROR
+// instead of running its handler a second time (OCPP 2.0.1 Part 4 §4.2.3:
+// "an existing call with the same unique identifier is being handled already").
+// A peer may retry a timed-out CALL with the same id (Part 4 §4.1.4, OCPP-J 1.6
+// errata 3.1); without this option such a retry runs the operation twice, for
+// example two StartTransaction ids. The id is free again once the first CALL
+// was answered. An ErrorCodeMapper sees dispatcher.ErrorSourceDuplicateMessageID.
+// Off by default.
+func WithRejectDuplicateCalls() Option {
+	return optionFunc(func(c *serverConfig) { c.dispatcher.RejectDuplicateInboundCalls = true })
+}
+
+// WithOrderedInbound handles the inbound CALLs and SENDs of one connection
+// strictly one after the other, in arrival order, and answers them in that
+// order (dispatcher.Config.MaxConcurrentHandlers = 1; the default runs up to 16
+// at once per connection). A conforming peer has at most one CALL outstanding
+// (OCPP 2.0.1 Part 4 §4.1.1), so this costs it nothing; it matters when the
+// peer sends its next CALL after its own timeout while the previous handler
+// still runs, or sends 2.1 SENDs, and the application relies on processing
+// order (TransactionEvent seqNo, "last status wins").
+// On a gateway (split mode) the forward of a CALL holds its slot until the
+// processing tier answered, so CALLs of one charge point also reach the
+// backends one at a time; SENDs are handed to the link in order but are not
+// awaited.
+// Frames that arrive while a handler runs wait in the inbound queue
+// (WithInboundQueueSize); once it is full the reader stops. Off by default.
+func WithOrderedInbound() Option {
+	return optionFunc(func(c *serverConfig) { c.dispatcher.MaxConcurrentHandlers = 1 })
+}
+
 // WithInboundQueueSize sets the depth of the per-connection queue between the
 // socket reader and the handler dispatcher (default 4). The queue only fills
 // while all handler slots are busy; once it is full the reader stops, so replies
@@ -542,6 +580,30 @@ func WithStrictSchema(strict bool) Option {
 			c.dispatcher.SchemaMode = dispatcher.SchemaModeStrict
 		} else {
 			c.dispatcher.SchemaMode = dispatcher.SchemaModeOff
+		}
+	})
+}
+
+// WithValidation sets the schema registry and the validation mode in one
+// option, so neither half can be forgotten: a mode without a registry validates
+// nothing, and a registry without a mode validates nothing either (validation is
+// off by default, see the README "Validation" section). With validation off, a
+// required field the peer left out decodes as its Go zero value (connectorId 0,
+// which OCPP 1.6 reads as "the whole charge point"), although OCPP-J 1.6 §4.2.3
+// and OCPP 2.0.1 Part 4 §4.2.3 expect a CALLERROR for a missing mandatory field.
+// mode is dispatcher.SchemaModeStrict, SchemaModeLenient, SchemaModeTolerant or
+// SchemaModeOff; the last schema option in the list wins, as with
+// WithStrictSchema, WithLenientSchema and WithTolerantSchema.
+//
+//	reg := schema.NewRegistry()
+//	_ = v201.RegisterSchemas(reg)
+//	server := csms.NewServer(csms.WithValidation(reg, dispatcher.SchemaModeStrict))
+func WithValidation(reg *schema.Registry, mode dispatcher.SchemaMode) Option {
+	return optionFunc(func(c *serverConfig) {
+		c.registry = reg
+		c.dispatcher.SchemaMode = mode
+		if mode == dispatcher.SchemaModeLenient {
+			c.ocppGoValidation = false
 		}
 	})
 }
@@ -944,4 +1006,22 @@ func WithTrustedProxies(prefixes ...netip.Prefix) Option {
 	return optionFunc(func(c *serverConfig) {
 		c.trustedProxies = append(append([]netip.Prefix(nil), c.trustedProxies...), prefixes...)
 	})
+}
+
+// defaultDispatcherConfig is dispatcher.DefaultConfig with the action set of
+// each OCPP version, so a defined action without a handler is answered
+// NotSupported and an unknown one NotImplemented.
+func defaultDispatcherConfig() dispatcher.Config {
+	d := dispatcher.DefaultConfig()
+	d.KnownAction = actionset.Known
+	return d
+}
+
+// warnSchemaModeWithoutRegistry logs once, at construction, that a schema mode
+// was asked for but no registry was given, so nothing will be validated.
+func warnSchemaModeWithoutRegistry(l *slog.Logger, reg *schema.Registry, mode dispatcher.SchemaMode) {
+	if reg != nil || mode == dispatcher.SchemaModeOff || l == nil {
+		return
+	}
+	l.Warn("schema validation mode set without a schema registry: nothing is validated (use WithValidation or WithSchemaRegistry)")
 }

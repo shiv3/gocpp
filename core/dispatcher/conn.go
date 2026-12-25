@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"net"
 	"net/http"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -106,6 +107,10 @@ type Conn struct {
 	timersStopped bool
 	wdTimer       *time.Timer
 	pingTimer     *time.Timer
+	// pingEvery is the current ping interval (cfg.PingInterval at start,
+	// SetPingInterval later); pingInFlight is set while a ping awaits its pong.
+	pingEvery    time.Duration
+	pingInFlight bool
 
 	cfg *Config
 	// pipe is the payload policy (validation, signing, error mapping) for this
@@ -627,13 +632,23 @@ func (c *Conn) routeInbound(frame ocppj.Frame) bool {
 				return true
 			}
 		}
+		if frame.Type == ocppj.Call && c.cfg.RejectDuplicateInboundCalls && !c.claimInboundID(frame.MsgID) {
+			c.duplicateInboundCall(frame)
+			return true
+		}
 		return c.enqueueInbound(frame)
 	}
 	return true
 }
 
+// subprotocolToVersion maps a negotiated subprotocol to its version. The
+// WebSocket library matches subprotocols case-insensitively and keeps the
+// client's spelling, so "OCPP1.6" is accepted for a server offering "ocpp1.6";
+// the mapping folds case the same way, otherwise such a connection would run
+// with an unknown version (2.x error code spellings, no schema lookups).
+// OCPP-J 1.6 §3.1.2 and OCPP 2.0.1 Part 4 §3.1.2 name them in lower case.
 func subprotocolToVersion(sub string) ocppj.Version {
-	switch sub {
+	switch strings.ToLower(sub) {
 	case "ocpp1.6":
 		return ocppj.V16
 	case "ocpp2.0.1":

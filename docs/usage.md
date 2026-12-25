@@ -178,6 +178,8 @@ is up to your handlers.
   `TLS()`, `Subprotocol()`.
 - Authenticators receive the parsed cpID: `Authenticate(r *http.Request, cpID string)`.
   For `auth.BasicAuth(verify)`, `verify(cpID, password)` is called with the path-parsed cpID.
+  `auth.BasicAuthStrict(verify)` also refuses a username other than that cpID, as
+  OCPP requires of a CSMS (2.0.1 Part 2 A00.FR.204, A00.FR.207); `auth.BasicAuth` does not check it.
 - `csms.CallRaw(ctx, conn, action, payloadJSON)` sends an untyped CSMS→CP operation
   (symmetric with `cp.CallRaw`); prefer the typed `csms.Call` for application code.
 
@@ -270,6 +272,27 @@ v16client.NewCSMS(conn).GetConfigurationAsync(ctx, req, func(resp v16msg.GetConf
 - `cp.WithTLSConfig(*tls.Config)` controls the `wss://` dial: custom roots, client
   certificates for mutual TLS (Security Profile 2/3), etc. (CSMS-side TLS is configured on
   the `http.Server` that serves `srv.Handler()`.)
+- `core/security` builds both sides for Security Profile 2 and 3 (OCPP 2.0.1 Part 2 §A00):
+  `security.ServerConfig(profile, ServerOptions{Certificates, ClientCAs})` for the
+  `http.Server` (TLS 1.2 minimum, the four A00.FR.318 suites including the two `TLS_RSA_*`
+  ones that Go leaves off unless listed, an RSA and an ECDSA certificate side by side, a
+  required client certificate for profile 3) and `security.ClientConfig(profile,
+  ClientOptions{RootCAs, CSMSHost, Certificate})` for `cp.WithTLSConfig` (verifies the CSMS
+  certificate by Common Name as A00.FR.309 requires; Go's own check accepts only
+  subjectAltNames). `security.CheckStationCertificate` checks the O and CN of a profile 3
+  station certificate (A00.FR.404/405) in an authenticator.
+
+  ```go
+  srvTLS, _ := security.ServerConfig(security.ProfileTLSBasicAuth,
+      security.ServerOptions{Certificates: []tls.Certificate{ecdsaCert, rsaCert}})
+  hs := &http.Server{Addr: ":443", Handler: srv.Handler(), TLSConfig: srvTLS}
+  go hs.ListenAndServeTLS("", "")
+
+  cliTLS, _ := security.ClientConfig(security.ProfileTLSBasicAuth,
+      security.ClientOptions{RootCAs: roots, CSMSHost: "csms.example.com"})
+  client := cp.NewClient("CP1", "wss://csms.example.com/ocpp/CP1",
+      cp.WithBasicAuth("CP1", password), cp.WithTLSConfig(cliTLS))
+  ```
 
 ### Keepalive, Heartbeat, serialization, offline queue
 
@@ -281,6 +304,10 @@ v16client.NewCSMS(conn).GetConfigurationAsync(ctx, req, func(resp v16msg.GetConf
   min(pong wait, read timeout - ping interval) to arrive (30s with the defaults); keep the
   ping interval well below the read timeout when you change either.
 - `cp.WithHeartbeatInterval(d)` makes the charge point auto-send OCPP `Heartbeat` every `d`.
+  `client.SetHeartbeatInterval(d)` changes it at run time on the live connection and later
+  ones (apply the `interval` of an accepted BootNotificationResponse, OCPP 2.0.1 B01.FR.04;
+  0 stops it), `client.SetPingInterval(d)` does the same for the WebSocket ping (a written
+  `WebSocketPingInterval`, 0 disables client pings).
 - Outbound CALLs are serialized per connection by default: OCPP 1.6J §4.1.1 and 2.0.1
   Part 4 forbid sending a new CALL while one is outstanding. Calls wait in one bounded
   FIFO per connection (sync `Call` and `CallAsync` share it; replies to inbound requests
@@ -290,6 +317,10 @@ v16client.NewCSMS(conn).GetConfigurationAsync(ctx, req, func(resp v16msg.GetConf
   bounded by the caller's ctx. `WithSerializedCalls()` is kept as an
   explicit no-op; `WithConcurrentCalls()` opts out (non-compliant, many chargers drop
   or mis-handle concurrent requests).
+- `cp.WithRetryBackOff(cp.RetryBackOff{WaitMinimum, RandomRange, RepeatTimes})` makes `Run`
+  reconnect on the OCPP schedule (2.0.1 Part 4 §5.4, the OCPPCommCtrlr RetryBackOff*
+  variables); `client.SetRetryBackOff` applies a changed variable from the next attempt.
+  Without it `Run` uses the exponential back-off of `WithReconnectBackoff`.
 - `cp.WithOfflineQueue(capacity)` queues CP-originated calls while disconnected and flushes
   them FIFO on reconnect; a full queue returns `ocppj.ErrQueueFull`. Disabled (fail-fast with
   `ocppj.ErrNotConnected`) when capacity ≤ 0. By default a CALL that was already in flight

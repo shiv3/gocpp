@@ -15,7 +15,11 @@ needs the schemas anyway.
 profile YAML per version and emits, for each of `v16`, `v201`, `v21`:
 
 - `messages/`: one file per message, shared nested types de-duplicated, enums
-  with `Valid()`, `$ref` and `definitions` resolved;
+  with `Valid()`, `$ref` and `definitions` resolved. Inline enums (1.6) become
+  typed fields with typed constants; named `$ref` enum definitions (every 2.x
+  `...EnumType`, and the 1.6 security extension) become a named type with
+  untyped constants and `Valid()` while the fields stay `string`, so the
+  addition broke no code;
 - `profiles/`: typed `ocppj.Message[Req, Resp]` values and `RegisterSchemas`;
 - `schemas/`: the JSON schemas embedded with `go:embed`, used for validation.
 

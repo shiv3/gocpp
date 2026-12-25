@@ -324,6 +324,33 @@ func TestBasicAuth(t *testing.T) {
 	}
 }
 
+// By default only the Basic Auth password is checked, so any username is
+// accepted; --basic-auth-strict-username also requires the username to be the
+// charge point identity (2.0.1 Part 2 A00.FR.204, A00.FR.207).
+func TestBasicAuthUsername(t *testing.T) {
+	file := filepath.Join(t.TempDir(), "basic")
+	if err := os.WriteFile(file, []byte("CP1:plain-pw\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	// Default: any username with the right password; a wrong password is refused.
+	s := start(t, func(c *config.Config) { c.BasicAuthFile = file })
+	s.mustDial("CP1", "ocpp1.6", nil, cp.WithBasicAuth("someone-else", "plain-pw"))
+	s.mustDial("CP1", "ocpp1.6", nil, cp.WithBasicAuth("CP1", "plain-pw"))
+	if _, err := s.dial("CP1", "ocpp1.6", nil, cp.WithBasicAuth("CP1", "wrong")); err == nil || !strings.Contains(err.Error(), "401") {
+		t.Fatalf("wrong password: err %v, want a 401 refusal", err)
+	}
+
+	// Strict: the username must be the charge point id.
+	strict := start(t, func(c *config.Config) { c.BasicAuthFile = file; c.BasicAuthStrictUsername = true })
+	if _, err := strict.dial("CP1", "ocpp1.6", nil, cp.WithBasicAuth("someone-else", "plain-pw")); err == nil || !strings.Contains(err.Error(), "401") {
+		t.Fatalf("wrong username: err %v, want a 401 refusal", err)
+	}
+	strict.mustDial("CP1", "ocpp1.6", nil, cp.WithBasicAuth("CP1", "plain-pw"))
+	if _, err := strict.dial("CP1", "ocpp1.6", nil, cp.WithBasicAuth("CP1", "wrong")); err == nil || !strings.Contains(err.Error(), "401") {
+		t.Fatalf("wrong password: err %v, want a 401 refusal", err)
+	}
+}
+
 // pki is a throw-away CA with a server and a client certificate.
 type pki struct {
 	dir                 string

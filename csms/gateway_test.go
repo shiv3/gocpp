@@ -187,8 +187,13 @@ func TestGateway_ErrorsComeFromBackend(t *testing.T) {
 	require.ErrorAs(t, err, &ce)
 	require.Contains(t, string(ce.Code), "Occ")
 
-	// An action with no handler is NotImplemented, decided by the backend.
+	// An action with no handler is answered by the backend: NotSupported for an
+	// action OCPP 1.6 defines, NotImplemented for one it does not (OCPP-J 1.6
+	// §4.2.3).
 	_, err = cp.CallRaw(ctx, client, "Heartbeat", []byte(`{}`))
+	require.ErrorAs(t, err, &ce)
+	require.Equal(t, ocppj.ErrorCodeNotSupported, ce.Code)
+	_, err = cp.CallRaw(ctx, client, "InventedAction", []byte(`{}`))
 	require.ErrorAs(t, err, &ce)
 	require.Equal(t, ocppj.ErrorCodeNotImplemented, ce.Code)
 }

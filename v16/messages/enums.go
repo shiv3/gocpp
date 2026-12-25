@@ -675,6 +675,316 @@ func (e ReserveNowResponseStatus) Valid() bool {
 	}
 }
 
+// CertificateSignedStatusEnumType lists the values of the schema definition of the same name.
+// Fields that carry it are plain strings; the constants are untyped, so
+// they assign to such a field directly. CertificateSignedStatusEnumType(s).Valid() checks a value.
+type CertificateSignedStatusEnumType string
+
+const (
+	CertificateSignedStatusEnumTypeAccepted = "Accepted"
+	CertificateSignedStatusEnumTypeRejected = "Rejected"
+)
+
+// Valid reports whether e is a defined CertificateSignedStatusEnumType value.
+func (e CertificateSignedStatusEnumType) Valid() bool {
+	switch e {
+	case CertificateSignedStatusEnumTypeAccepted, CertificateSignedStatusEnumTypeRejected:
+		return true
+	default:
+		return false
+	}
+}
+
+// HashAlgorithmEnumType lists the values of the schema definition of the same name.
+// Fields that carry it are plain strings; the constants are untyped, so
+// they assign to such a field directly. HashAlgorithmEnumType(s).Valid() checks a value.
+type HashAlgorithmEnumType string
+
+const (
+	HashAlgorithmEnumTypeSHA256 = "SHA256"
+	HashAlgorithmEnumTypeSHA384 = "SHA384"
+	HashAlgorithmEnumTypeSHA512 = "SHA512"
+)
+
+// Valid reports whether e is a defined HashAlgorithmEnumType value.
+func (e HashAlgorithmEnumType) Valid() bool {
+	switch e {
+	case HashAlgorithmEnumTypeSHA256, HashAlgorithmEnumTypeSHA384, HashAlgorithmEnumTypeSHA512:
+		return true
+	default:
+		return false
+	}
+}
+
+// DeleteCertificateStatusEnumType lists the values of the schema definition of the same name.
+// Fields that carry it are plain strings; the constants are untyped, so
+// they assign to such a field directly. DeleteCertificateStatusEnumType(s).Valid() checks a value.
+type DeleteCertificateStatusEnumType string
+
+const (
+	DeleteCertificateStatusEnumTypeAccepted = "Accepted"
+	DeleteCertificateStatusEnumTypeFailed   = "Failed"
+	DeleteCertificateStatusEnumTypeNotFound = "NotFound"
+)
+
+// Valid reports whether e is a defined DeleteCertificateStatusEnumType value.
+func (e DeleteCertificateStatusEnumType) Valid() bool {
+	switch e {
+	case DeleteCertificateStatusEnumTypeAccepted, DeleteCertificateStatusEnumTypeFailed, DeleteCertificateStatusEnumTypeNotFound:
+		return true
+	default:
+		return false
+	}
+}
+
+// MessageTriggerEnumType lists the values of the schema definition of the same name.
+// Fields that carry it are plain strings; the constants are untyped, so
+// they assign to such a field directly. MessageTriggerEnumType(s).Valid() checks a value.
+type MessageTriggerEnumType string
+
+const (
+	MessageTriggerEnumTypeBootNotification           = "BootNotification"
+	MessageTriggerEnumTypeLogStatusNotification      = "LogStatusNotification"
+	MessageTriggerEnumTypeFirmwareStatusNotification = "FirmwareStatusNotification"
+	MessageTriggerEnumTypeHeartbeat                  = "Heartbeat"
+	MessageTriggerEnumTypeMeterValues                = "MeterValues"
+	MessageTriggerEnumTypeSignChargePointCertificate = "SignChargePointCertificate"
+	MessageTriggerEnumTypeStatusNotification         = "StatusNotification"
+)
+
+// Valid reports whether e is a defined MessageTriggerEnumType value.
+func (e MessageTriggerEnumType) Valid() bool {
+	switch e {
+	case MessageTriggerEnumTypeBootNotification, MessageTriggerEnumTypeLogStatusNotification, MessageTriggerEnumTypeFirmwareStatusNotification, MessageTriggerEnumTypeHeartbeat, MessageTriggerEnumTypeMeterValues, MessageTriggerEnumTypeSignChargePointCertificate, MessageTriggerEnumTypeStatusNotification:
+		return true
+	default:
+		return false
+	}
+}
+
+// TriggerMessageStatusEnumType lists the values of the schema definition of the same name.
+// Fields that carry it are plain strings; the constants are untyped, so
+// they assign to such a field directly. TriggerMessageStatusEnumType(s).Valid() checks a value.
+type TriggerMessageStatusEnumType string
+
+const (
+	TriggerMessageStatusEnumTypeAccepted       = "Accepted"
+	TriggerMessageStatusEnumTypeRejected       = "Rejected"
+	TriggerMessageStatusEnumTypeNotImplemented = "NotImplemented"
+)
+
+// Valid reports whether e is a defined TriggerMessageStatusEnumType value.
+func (e TriggerMessageStatusEnumType) Valid() bool {
+	switch e {
+	case TriggerMessageStatusEnumTypeAccepted, TriggerMessageStatusEnumTypeRejected, TriggerMessageStatusEnumTypeNotImplemented:
+		return true
+	default:
+		return false
+	}
+}
+
+// CertificateUseEnumType lists the values of the schema definition of the same name.
+// Fields that carry it are plain strings; the constants are untyped, so
+// they assign to such a field directly. CertificateUseEnumType(s).Valid() checks a value.
+type CertificateUseEnumType string
+
+const (
+	CertificateUseEnumTypeCentralSystemRootCertificate = "CentralSystemRootCertificate"
+	CertificateUseEnumTypeManufacturerRootCertificate  = "ManufacturerRootCertificate"
+)
+
+// Valid reports whether e is a defined CertificateUseEnumType value.
+func (e CertificateUseEnumType) Valid() bool {
+	switch e {
+	case CertificateUseEnumTypeCentralSystemRootCertificate, CertificateUseEnumTypeManufacturerRootCertificate:
+		return true
+	default:
+		return false
+	}
+}
+
+// GetInstalledCertificateStatusEnumType lists the values of the schema definition of the same name.
+// Fields that carry it are plain strings; the constants are untyped, so
+// they assign to such a field directly. GetInstalledCertificateStatusEnumType(s).Valid() checks a value.
+type GetInstalledCertificateStatusEnumType string
+
+const (
+	GetInstalledCertificateStatusEnumTypeAccepted = "Accepted"
+	GetInstalledCertificateStatusEnumTypeNotFound = "NotFound"
+)
+
+// Valid reports whether e is a defined GetInstalledCertificateStatusEnumType value.
+func (e GetInstalledCertificateStatusEnumType) Valid() bool {
+	switch e {
+	case GetInstalledCertificateStatusEnumTypeAccepted, GetInstalledCertificateStatusEnumTypeNotFound:
+		return true
+	default:
+		return false
+	}
+}
+
+// LogEnumType lists the values of the schema definition of the same name.
+// Fields that carry it are plain strings; the constants are untyped, so
+// they assign to such a field directly. LogEnumType(s).Valid() checks a value.
+type LogEnumType string
+
+const (
+	LogEnumTypeDiagnosticsLog = "DiagnosticsLog"
+	LogEnumTypeSecurityLog    = "SecurityLog"
+)
+
+// Valid reports whether e is a defined LogEnumType value.
+func (e LogEnumType) Valid() bool {
+	switch e {
+	case LogEnumTypeDiagnosticsLog, LogEnumTypeSecurityLog:
+		return true
+	default:
+		return false
+	}
+}
+
+// LogStatusEnumType lists the values of the schema definition of the same name.
+// Fields that carry it are plain strings; the constants are untyped, so
+// they assign to such a field directly. LogStatusEnumType(s).Valid() checks a value.
+type LogStatusEnumType string
+
+const (
+	LogStatusEnumTypeAccepted         = "Accepted"
+	LogStatusEnumTypeRejected         = "Rejected"
+	LogStatusEnumTypeAcceptedCanceled = "AcceptedCanceled"
+)
+
+// Valid reports whether e is a defined LogStatusEnumType value.
+func (e LogStatusEnumType) Valid() bool {
+	switch e {
+	case LogStatusEnumTypeAccepted, LogStatusEnumTypeRejected, LogStatusEnumTypeAcceptedCanceled:
+		return true
+	default:
+		return false
+	}
+}
+
+// InstallCertificateStatusEnumType lists the values of the schema definition of the same name.
+// Fields that carry it are plain strings; the constants are untyped, so
+// they assign to such a field directly. InstallCertificateStatusEnumType(s).Valid() checks a value.
+type InstallCertificateStatusEnumType string
+
+const (
+	InstallCertificateStatusEnumTypeAccepted = "Accepted"
+	InstallCertificateStatusEnumTypeFailed   = "Failed"
+	InstallCertificateStatusEnumTypeRejected = "Rejected"
+)
+
+// Valid reports whether e is a defined InstallCertificateStatusEnumType value.
+func (e InstallCertificateStatusEnumType) Valid() bool {
+	switch e {
+	case InstallCertificateStatusEnumTypeAccepted, InstallCertificateStatusEnumTypeFailed, InstallCertificateStatusEnumTypeRejected:
+		return true
+	default:
+		return false
+	}
+}
+
+// UploadLogStatusEnumType lists the values of the schema definition of the same name.
+// Fields that carry it are plain strings; the constants are untyped, so
+// they assign to such a field directly. UploadLogStatusEnumType(s).Valid() checks a value.
+type UploadLogStatusEnumType string
+
+const (
+	UploadLogStatusEnumTypeBadMessage            = "BadMessage"
+	UploadLogStatusEnumTypeIdle                  = "Idle"
+	UploadLogStatusEnumTypeNotSupportedOperation = "NotSupportedOperation"
+	UploadLogStatusEnumTypePermissionDenied      = "PermissionDenied"
+	UploadLogStatusEnumTypeUploaded              = "Uploaded"
+	UploadLogStatusEnumTypeUploadFailure         = "UploadFailure"
+	UploadLogStatusEnumTypeUploading             = "Uploading"
+)
+
+// Valid reports whether e is a defined UploadLogStatusEnumType value.
+func (e UploadLogStatusEnumType) Valid() bool {
+	switch e {
+	case UploadLogStatusEnumTypeBadMessage, UploadLogStatusEnumTypeIdle, UploadLogStatusEnumTypeNotSupportedOperation, UploadLogStatusEnumTypePermissionDenied, UploadLogStatusEnumTypeUploaded, UploadLogStatusEnumTypeUploadFailure, UploadLogStatusEnumTypeUploading:
+		return true
+	default:
+		return false
+	}
+}
+
+// GenericStatusEnumType lists the values of the schema definition of the same name.
+// Fields that carry it are plain strings; the constants are untyped, so
+// they assign to such a field directly. GenericStatusEnumType(s).Valid() checks a value.
+type GenericStatusEnumType string
+
+const (
+	GenericStatusEnumTypeAccepted = "Accepted"
+	GenericStatusEnumTypeRejected = "Rejected"
+)
+
+// Valid reports whether e is a defined GenericStatusEnumType value.
+func (e GenericStatusEnumType) Valid() bool {
+	switch e {
+	case GenericStatusEnumTypeAccepted, GenericStatusEnumTypeRejected:
+		return true
+	default:
+		return false
+	}
+}
+
+// FirmwareStatusEnumType lists the values of the schema definition of the same name.
+// Fields that carry it are plain strings; the constants are untyped, so
+// they assign to such a field directly. FirmwareStatusEnumType(s).Valid() checks a value.
+type FirmwareStatusEnumType string
+
+const (
+	FirmwareStatusEnumTypeDownloaded                = "Downloaded"
+	FirmwareStatusEnumTypeDownloadFailed            = "DownloadFailed"
+	FirmwareStatusEnumTypeDownloading               = "Downloading"
+	FirmwareStatusEnumTypeDownloadScheduled         = "DownloadScheduled"
+	FirmwareStatusEnumTypeDownloadPaused            = "DownloadPaused"
+	FirmwareStatusEnumTypeIdle                      = "Idle"
+	FirmwareStatusEnumTypeInstallationFailed        = "InstallationFailed"
+	FirmwareStatusEnumTypeInstalling                = "Installing"
+	FirmwareStatusEnumTypeInstalled                 = "Installed"
+	FirmwareStatusEnumTypeInstallRebooting          = "InstallRebooting"
+	FirmwareStatusEnumTypeInstallScheduled          = "InstallScheduled"
+	FirmwareStatusEnumTypeInstallVerificationFailed = "InstallVerificationFailed"
+	FirmwareStatusEnumTypeInvalidSignature          = "InvalidSignature"
+	FirmwareStatusEnumTypeSignatureVerified         = "SignatureVerified"
+)
+
+// Valid reports whether e is a defined FirmwareStatusEnumType value.
+func (e FirmwareStatusEnumType) Valid() bool {
+	switch e {
+	case FirmwareStatusEnumTypeDownloaded, FirmwareStatusEnumTypeDownloadFailed, FirmwareStatusEnumTypeDownloading, FirmwareStatusEnumTypeDownloadScheduled, FirmwareStatusEnumTypeDownloadPaused, FirmwareStatusEnumTypeIdle, FirmwareStatusEnumTypeInstallationFailed, FirmwareStatusEnumTypeInstalling, FirmwareStatusEnumTypeInstalled, FirmwareStatusEnumTypeInstallRebooting, FirmwareStatusEnumTypeInstallScheduled, FirmwareStatusEnumTypeInstallVerificationFailed, FirmwareStatusEnumTypeInvalidSignature, FirmwareStatusEnumTypeSignatureVerified:
+		return true
+	default:
+		return false
+	}
+}
+
+// UpdateFirmwareStatusEnumType lists the values of the schema definition of the same name.
+// Fields that carry it are plain strings; the constants are untyped, so
+// they assign to such a field directly. UpdateFirmwareStatusEnumType(s).Valid() checks a value.
+type UpdateFirmwareStatusEnumType string
+
+const (
+	UpdateFirmwareStatusEnumTypeAccepted           = "Accepted"
+	UpdateFirmwareStatusEnumTypeRejected           = "Rejected"
+	UpdateFirmwareStatusEnumTypeAcceptedCanceled   = "AcceptedCanceled"
+	UpdateFirmwareStatusEnumTypeInvalidCertificate = "InvalidCertificate"
+	UpdateFirmwareStatusEnumTypeRevokedCertificate = "RevokedCertificate"
+)
+
+// Valid reports whether e is a defined UpdateFirmwareStatusEnumType value.
+func (e UpdateFirmwareStatusEnumType) Valid() bool {
+	switch e {
+	case UpdateFirmwareStatusEnumTypeAccepted, UpdateFirmwareStatusEnumTypeRejected, UpdateFirmwareStatusEnumTypeAcceptedCanceled, UpdateFirmwareStatusEnumTypeInvalidCertificate, UpdateFirmwareStatusEnumTypeRevokedCertificate:
+		return true
+	default:
+		return false
+	}
+}
+
 type ClearChargingProfileRequestChargingProfilePurpose string
 
 const (

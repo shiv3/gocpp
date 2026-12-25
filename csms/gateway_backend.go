@@ -11,6 +11,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/shiv3/gocpp/core/auth"
 	"github.com/shiv3/gocpp/core/dispatcher"
 	"github.com/shiv3/gocpp/core/ocppj"
 	"github.com/shiv3/gocpp/gateway"
@@ -354,7 +355,8 @@ func (u backendUpstream) Connect(ctx context.Context, req gateway.ConnectRequest
 	cpID := req.CPID
 	id, err := s.cfg.auth.Authenticate(r, cpID)
 	if err != nil {
-		return gateway.ConnectReply{Reject: &gateway.Rejection{Status: http.StatusUnauthorized, Message: "unauthorized"}}, nil
+		status := auth.HTTPStatus(err)
+		return gateway.ConnectReply{Reject: &gateway.Rejection{Status: status, Message: refusalText(status)}}, nil
 	}
 	rep := gateway.ConnectReply{Identity: id.CPID, Meta: id.Metadata}
 	if id.CPID != "" {

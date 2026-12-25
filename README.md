@@ -139,7 +139,7 @@ Runnable examples: [`examples/csms-minimal`](examples/csms-minimal),
 | `core/ocppj` | OCPP-J framing (Call/CallResult/CallError), errors |
 | `core/dispatcher` | Version-agnostic connection lifecycle + pending-call tracking |
 | `core/schema` | JSON-Schema validator + registry |
-| `core/auth` | `Authenticator`: `None`, `BasicAuth`, `MTLSFromClientCert` |
+| `core/auth` | `Authenticator`: `None`, `BasicAuth`, `BasicAuthStrict`, `MTLSFromClientCert` |
 | `core/storage` (+ `/memory`) | `ConnectionRegistry`, `MessageRouter` (used by csms; deprecated, see `gateway.Downstream`), `TransactionStore`, `ConfigStore` (extension points for your handlers; csms does not use them itself) |
 | `core/observability` (+ `/metrics/{prom,otel}`) | `Metrics` (NoOp/Prometheus/OpenTelemetry), OTel tracer |
 
@@ -191,18 +191,30 @@ broken messages and repairs the usual charger mistakes; about +0.35 core at 30k 
 only log violations while you assess a fleet. `WithStrictSchema(true)` suits test chargers and
 simulators that must be exact.
 
+What "off" means for your handlers: the typed decode is plain `encoding/json`. A required
+field the peer left out arrives as its Go zero value, keys match case-insensitively, and
+unknown or duplicate keys are accepted. For OCPP the zero value often means something: a
+1.6 StatusNotification without `connectorId` reaches the handler as connector 0, "the charge
+point as a whole", and is answered CALLRESULT, where OCPP-J 1.6 §4.2.3 and OCPP 2.0.1 Part 4
+§4.2.3 expect a CALLERROR (OccurrenceConstraintViolation). Required fields are not pointers,
+so a handler cannot tell "absent" from "0". Turn validation on unless every peer is trusted.
+
 Layer 1 (wire): enable schema validation on the connection so malformed inbound messages are
-rejected with a `CallError` before reaching your handler (strict shown):
+rejected with a `CallError` before reaching your handler. `WithValidation` sets the registry
+and the mode in one option (strict shown; `dispatcher.SchemaModeLenient` for production):
 
 ```go
 reg := schema.NewRegistry()
 v201.RegisterSchemas(reg)
 srv := csms.NewServer(
     csms.WithSubProtocols("ocpp2.0.1"),
-    csms.WithSchemaRegistry(reg),
-    csms.WithStrictSchema(true),
+    csms.WithValidation(reg, dispatcher.SchemaModeStrict),
 )
 ```
+
+The separate `WithSchemaRegistry(reg)` plus `WithStrictSchema(true)` /
+`WithLenientSchema()` / `WithTolerantSchema()` do the same. A mode without a registry
+validates nothing; `NewServer` and `NewClient` log a warning for it.
 
 Schema handling is three-state. With a registry set:
 

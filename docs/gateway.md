@@ -507,7 +507,7 @@ tells the backend which pool and rule the message went through.
 handlers). A message routed to a pool in which no available member lists its
 action goes to `Route.Fallback` if that pool serves it, otherwise it stays on
 the routed pool (an `on_unavailable: error` rule: the backend answers
-`NotImplemented`); either way it is counted (`Gateway.Unhandled`,
+`NotSupported`, or `NotImplemented` for an action the version does not define); either way it is counted (`Gateway.Unhandled`,
 `PoolSet.SetUnhandledObserver`). Inside a pool, members that do not list the
 action are not picked while others do, so a partially rolled-out action reaches
 only the builds that have it.

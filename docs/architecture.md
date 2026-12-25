@@ -56,7 +56,7 @@ handler replies `InternalError` and the connection survives. See
 (`internal/codegen/profiles/<ver>.yaml`) and emits:
 
 - `<ver>/messages/*.go` — one file per message; shared nested types deduped; enums with
-  `Valid()`; `$ref`/`definitions` resolved (2.x).
+  `Valid()` (2.x and 1.6-security `$ref` enums: named type, untyped constants, fields stay `string`); `$ref`/`definitions` resolved (2.x).
 - `<ver>/profiles/*.go` — `ocppj.Message` vars + `RegisterSchemas`.
 - `<ver>/schemas/*.json` + `embed.go` — embedded for runtime validation, with optional
   JSON-merge-patch overrides from `schemas/overrides/<ver>/`.

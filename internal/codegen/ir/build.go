@@ -117,6 +117,7 @@ func (b *treeBuilder) assignTreeType(parentName, fieldName string, f *Field, pro
 			return childSchema{goName: name, schema: def}, nil
 		}
 		assignScalar(f, def)
+		b.addRefEnum(name, def)
 		return childSchema{}, nil
 	}
 
@@ -153,6 +154,7 @@ func (b *treeBuilder) assignTreeType(parentName, fieldName string, f *Field, pro
 				return childSchema{goName: name, schema: def}, nil
 			}
 			f.ElemType = scalarKind(schemaType(def), def)
+			b.addRefEnum(name, def)
 			return childSchema{}, nil
 		}
 		if enumVals, ok := items["enum"].([]any); ok {
@@ -344,4 +346,24 @@ func isObjectSchema(schema map[string]any) bool {
 func schemaType(schema map[string]any) string {
 	typ, _ := schema["type"].(string)
 	return typ
+}
+
+// addRefEnum records a named enum definition reached through a $ref (the 2.x
+// schemas declare every enum as "#/definitions/<X>EnumType"). The field keeps
+// its scalar type; the enum adds a named type, untyped constants and Valid().
+func (b *treeBuilder) addRefEnum(name string, def map[string]any) {
+	enumVals, ok := def["enum"].([]any)
+	if !ok || schemaType(def) != "string" {
+		return
+	}
+	for _, e := range b.enums {
+		if e.GoName == name {
+			return
+		}
+	}
+	vals := make([]string, 0, len(enumVals))
+	for _, v := range enumVals {
+		vals = append(vals, fmt.Sprint(v))
+	}
+	b.enums = append(b.enums, Enum{GoName: name, Values: vals, Untyped: true})
 }
