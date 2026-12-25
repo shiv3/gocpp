@@ -2,6 +2,7 @@ package cp
 
 import (
 	"crypto/tls"
+	"github.com/shiv3/gocpp/internal/actionset"
 	"log/slog"
 	"net/http"
 	"time"
@@ -41,7 +42,7 @@ type clientConfig struct {
 
 func defaultClientConfig() clientConfig {
 	return clientConfig{
-		dispatcher:      dispatcher.DefaultConfig(),
+		dispatcher:      defaultDispatcherConfig(),
 		subProtocols:    []string{"ocpp1.6"},
 		compressionMode: transport.CompressionNoContextTakeover,
 	}
@@ -486,4 +487,13 @@ func WithOCPPGoCompat() Option {
 			o.apply(c)
 		}
 	})
+}
+
+// defaultDispatcherConfig is dispatcher.DefaultConfig with the action set of
+// each OCPP version, so a defined action without a handler is answered
+// NotSupported and an unknown one NotImplemented.
+func defaultDispatcherConfig() dispatcher.Config {
+	d := dispatcher.DefaultConfig()
+	d.KnownAction = actionset.Known
+	return d
 }

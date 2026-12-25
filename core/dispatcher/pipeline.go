@@ -98,6 +98,11 @@ func (p *Pipeline) RunCall(ctx context.Context, frame *ocppj.Frame, h func(ctx c
 	}
 
 	if h == nil {
+		if p.cfg.KnownAction != nil && p.cfg.KnownAction(p.version, frame.Action) {
+			p.builtin(&out, "not_supported", ErrorSourceUnknownAction, frame.Action, ocppj.ErrUnknownAction, ocppj.NewCallError(
+				ocppj.ErrorCodeNotSupported, "action "+frame.Action+" not supported", nil))
+			return out
+		}
 		p.builtin(&out, "not_implemented", ErrorSourceUnknownAction, frame.Action, ocppj.ErrUnknownAction, ocppj.NewCallError(
 			ocppj.ErrorCodeNotImplemented, "action "+frame.Action+" not implemented", nil))
 		return out
