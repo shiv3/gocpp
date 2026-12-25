@@ -145,6 +145,9 @@ type Config struct {
 
 	// BasicAuthFile lists "cpId:password" or "cpId:<bcrypt hash>" lines.
 	BasicAuthFile string
+	// BasicAuthAnyUsername accepts any Basic Auth username; by default it
+	// must equal the charge point id.
+	BasicAuthAnyUsername bool
 
 	LogFormat string
 	LogLevel  string
@@ -212,6 +215,7 @@ func Bind(b *Binder) *Config {
 	b.String(&c.TLSClientCA, "tls-client-ca", "", "CA bundle (PEM) for client certificates; requires and verifies one (mTLS)")
 	b.Bool(&c.MTLSMatchCPID, "mtls-match-cpid", false, "require the client certificate common name to equal the charge point id")
 	b.String(&c.BasicAuthFile, "basic-auth-file", "", `HTTP Basic Auth credentials, one "cpId:password" or "cpId:<bcrypt hash>" per line`)
+	b.Bool(&c.BasicAuthAnyUsername, "basic-auth-any-username", false, "accept any HTTP Basic Auth username with the right password; by default the username must be the charge point id (OCPP 2.0.1 Part 2 A00.FR.204, A00.FR.207)")
 	b.String(&c.LogFormat, "log-format", "json", "log format: json or text (stderr)")
 	b.String(&c.LogLevel, "log-level", "info", "log level: debug, info, warn or error")
 	b.Int(&c.MaxConnections, "max-connections", 0, "maximum simultaneous charge point connections (0 = unlimited)")

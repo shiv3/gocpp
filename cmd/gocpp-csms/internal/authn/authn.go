@@ -75,8 +75,13 @@ func (c Credentials) Verify(cpID, password string) (auth.Identity, error) {
 }
 
 // Basic returns an authenticator checking HTTP Basic credentials against c.
-func Basic(c Credentials) auth.Authenticator {
-	return auth.BasicAuth(c.Verify)
+// The username must be the charge point id (2.0.1 Part 2 A00.FR.204,
+// A00.FR.207) unless anyUsername is set, which checks the password only.
+func Basic(c Credentials, anyUsername bool) auth.Authenticator {
+	if anyUsername {
+		return auth.BasicAuth(c.Verify)
+	}
+	return auth.BasicAuthStrict(c.Verify)
 }
 
 // CertMatchesCPID returns an authenticator that accepts a verified client

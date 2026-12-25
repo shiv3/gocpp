@@ -260,3 +260,17 @@ func TestControlToken(t *testing.T) {
 		t.Fatalf("healthz: %d", status)
 	}
 }
+
+// A registered charge point must use its identity as the Basic Auth username.
+func TestPrivateModeRequiresUsernameEqualToCPID(t *testing.T) {
+	s, _ := start(t, "--hosted-mode", "private")
+	creds := decodeResult[Credentials](t, expectStatus(t, s, http.MethodPost, "/registrations", `{"cpId":"CP1","displayName":"Garage"}`, http.StatusCreated))
+	if _, err := s.Dial("CP1", "/ocpp/CP1", cp.WithBasicAuth("CP2", creds.Password)); err == nil || !strings.Contains(err.Error(), "401") {
+		t.Fatalf("wrong username: %v, want 401", err)
+	}
+	s.MustDial("CP1", "/ocpp/CP1", cp.WithBasicAuth("CP1", creds.Password))
+
+	lax, _ := start(t, "--hosted-mode", "private", "--basic-auth-any-username")
+	creds = decodeResult[Credentials](t, expectStatus(t, lax, http.MethodPost, "/registrations", `{"cpId":"CP1","displayName":"Garage"}`, http.StatusCreated))
+	lax.MustDial("CP1", "/ocpp/CP1", cp.WithBasicAuth("CP2", creds.Password))
+}

@@ -41,7 +41,7 @@ func TestLoadFileAndVerify(t *testing.T) {
 		}
 	}
 
-	a := Basic(creds)
+	a := Basic(creds, false)
 	r := httptest.NewRequest("GET", "/ocpp/CP1", nil)
 	if _, err := a.Authenticate(r, "CP1"); !errors.Is(err, auth.ErrUnauthorized) {
 		t.Fatalf("no credentials: %v", err)
@@ -49,6 +49,13 @@ func TestLoadFileAndVerify(t *testing.T) {
 	r.SetBasicAuth("CP1", "plain:with:colons")
 	if id, err := All(a).Authenticate(r, "CP1"); err != nil || id.CPID != "CP1" {
 		t.Fatalf("good credentials: %+v %v", id, err)
+	}
+	r.SetBasicAuth("CP2", "plain:with:colons")
+	if _, err := a.Authenticate(r, "CP1"); !errors.Is(err, auth.ErrUnauthorized) {
+		t.Fatalf("username is not the charge point id: %v", err)
+	}
+	if _, err := Basic(creds, true).Authenticate(r, "CP1"); err != nil {
+		t.Fatalf("any username allowed: %v", err)
 	}
 }
 

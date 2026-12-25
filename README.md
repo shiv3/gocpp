@@ -139,7 +139,7 @@ Runnable examples: [`examples/csms-minimal`](examples/csms-minimal),
 | `core/ocppj` | OCPP-J framing (Call/CallResult/CallError), errors |
 | `core/dispatcher` | Version-agnostic connection lifecycle + pending-call tracking |
 | `core/schema` | JSON-Schema validator + registry |
-| `core/auth` | `Authenticator`: `None`, `BasicAuth`, `MTLSFromClientCert` |
+| `core/auth` | `Authenticator`: `None`, `BasicAuth`, `BasicAuthStrict`, `MTLSFromClientCert` |
 | `core/storage` (+ `/memory`) | `ConnectionRegistry`, `MessageRouter` (used by csms; deprecated, see `gateway.Downstream`), `TransactionStore`, `ConfigStore` (extension points for your handlers; csms does not use them itself) |
 | `core/observability` (+ `/metrics/{prom,otel}`) | `Metrics` (NoOp/Prometheus/OpenTelemetry), OTel tracer |
 

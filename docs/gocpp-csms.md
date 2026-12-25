@@ -203,6 +203,7 @@ on the command line wins. An environment value that does not parse is a usage er
 | `--tls-client-ca` | | require a client certificate signed by this PEM CA bundle (mTLS) |
 | `--mtls-match-cpid` | `false` | also require the client certificate's common name to equal the charge point id |
 | `--basic-auth-file` | | require HTTP Basic Auth (see below) |
+| `--basic-auth-any-username` | `false` | accept any Basic Auth username with the right password (default: it must be the charge point id) |
 | `--log-format` | `json` | `json` or `text`, on stderr |
 | `--log-level` | `info` | `debug`, `info`, `warn`, `error` |
 | `--max-connections` | `0` | simultaneous charge points (0 = unlimited); beyond it upgrades get 503 |
@@ -232,8 +233,11 @@ the legacy mode (otherwise only per-connection order is likely, not guaranteed).
 `--basic-auth-file` lists one charge point per line, `cpId:secret`, where the secret
 is the password in clear or its bcrypt hash (`$2a$`, `$2b$`, `$2y$`); blank lines and
 `#` comments are ignored; the id ends at the first colon. A charge point not in the
-file, without credentials or with a wrong password is refused with 401 before the
-WebSocket upgrade (OCPP security profiles 1 and 2).
+file, without credentials, with a wrong password or with a username other than its
+charge point id is refused with 401 before the WebSocket upgrade (OCPP security
+profiles 1 and 2; the username is the charge point identity, 2.0.1 Part 2
+A00.FR.204 and A00.FR.207). `--basic-auth-any-username` accepts any username with
+the right password, for charge points configured with another username.
 
 ```
 # chargers.txt
@@ -729,7 +733,8 @@ error fields; `seq` then counts frames in wire order. Without `--record-frames`,
   the password the CSMS generated for it (32 characters, within the 16 to 40 OCPP
   allows; only its bcrypt hash is stored). An unregistered id is refused with 401,
   unless `--basic-auth-file` lists it: such static entries keep working through the
-  file, and a registration wins over a static entry of the same id.
+  file, and a registration wins over a static entry of the same id. The username must
+  be the charge point id unless `--basic-auth-any-username` is set.
   `--mtls-match-cpid` still applies to registered charge points.
 
 Registrations are kept in open mode and apply again after switching back to private.
