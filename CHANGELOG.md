@@ -8,6 +8,11 @@ All notable changes to this project are documented here. The format is based on
 
 ### Added
 
+- OCPP 1.6: `CsChargingProfiles.ToChargingProfile`, `ChargingProfile.ToCsChargingProfiles`,
+  `NewSetChargingProfileRequest` and `RemoteStartTransactionRequest.WithChargingProfile`
+  convert the charging profile between SetChargingProfile and RemoteStartTransaction,
+  whose generated types carry the same fields under different enum types. The
+  generated types are unchanged.
 - Trace recording as Open OCPP Trace v1.1 JSONL (docs/trace-recording.md):
   `--trace-output` on `gocpp-csms serve` and `gocpp-gateway serve`, and the
   `gocpp-trace-proxy` command, a transparent recording proxy for stations talking
