@@ -272,7 +272,9 @@ func (c *Conn) runHandler(frame ocppj.Frame) {
 	case out.Err == nil:
 		sent := c.sendCallResult(frame.MsgID, out.Payload)
 		c.releaseInboundID(frame.MsgID)
-		if fns := ar.finish(sent); len(fns) > 0 {
+		fns, done := ar.finish(sent)
+		c.runReplyDone(done, sent)
+		if len(fns) > 0 {
 			c.runAfterReply(fns)
 		}
 		return
@@ -280,7 +282,8 @@ func (c *Conn) runHandler(frame ocppj.Frame) {
 		c.sendCallErrorWire(frame.MsgID, out.Wire, out.Err)
 	}
 	c.releaseInboundID(frame.MsgID)
-	ar.finish(false)
+	_, done := ar.finish(false)
+	c.runReplyDone(done, false)
 }
 
 // runSendHandler dispatches an inbound SEND (OCPP 2.1). A SEND is unconfirmed:

@@ -175,3 +175,18 @@ func CallRawAsync(ctx context.Context, c *Conn, action string, payload []byte, c
 func AfterReply(ctx context.Context, fn func(ctx context.Context)) bool {
 	return dispatcher.AfterReply(ctx, fn)
 }
+
+// ReplyDone schedules fn to run exactly once when the reply to the CALL handled
+// by ctx has been dealt with: written is true if the CALLRESULT was written to
+// the charge point, false if a CALLERROR was sent instead, the write failed or
+// no reply was sent. Call it from inside the handler, before it returns. fn runs
+// on the handler's goroutine, so it must be quick and must not block on a Call
+// (AfterReply is for that); it runs on every outcome, also after the connection
+// ended. It is how a handler holds back the effects of its work (events for
+// other systems) until the peer can have the answer, without losing them when
+// there is none. It returns false, and fn never runs, outside a handler of a
+// directly connected charge point (handlers served for a gateway are not
+// supported). See dispatcher.ReplyDone and docs/ordering.md.
+func ReplyDone(ctx context.Context, fn func(written bool)) bool {
+	return dispatcher.ReplyDone(ctx, fn)
+}
