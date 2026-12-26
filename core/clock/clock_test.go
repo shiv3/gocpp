@@ -3,6 +3,8 @@ package clock
 import (
 	"context"
 	"errors"
+	"github.com/stretchr/testify/require"
+	"go.uber.org/goleak"
 	"testing"
 	"time"
 )
@@ -145,4 +147,73 @@ func TestWithTimeoutRealIsStdlib(t *testing.T) {
 	if _, ok := ctx.Deadline(); !ok {
 		t.Fatal("real clock must keep a context deadline")
 	}
+}
+
+// A context derived from a clock timeout context must see the timeout as
+// DeadlineExceeded, as it does with the standard library.
+func TestWithTimeoutDerivedContextsSeeDeadlineExceeded(t *testing.T) {
+	defer goleak.VerifyNone(t)
+	m := NewManual(t0)
+	parent, cancel := WithTimeout(context.Background(), m, time.Minute)
+	defer cancel()
+	type key struct{}
+	c1, cancel1 := context.WithCancel(context.WithValue(parent, key{}, "v"))
+	defer cancel1()
+	c2, cancel2 := context.WithTimeout(c1, time.Hour) // a real timeout further out
+	defer cancel2()
+	c3, cancel3 := WithTimeout(c2, m, time.Hour) // and a clock one
+	defer cancel3()
+
+	m.Advance(time.Minute)
+	for name, c := range map[string]context.Context{"parent": parent, "one level": c1, "two levels": c2, "clock child": c3} {
+		select {
+		case <-c.Done():
+		case <-time.After(5 * time.Second):
+			t.Fatalf("%s not done", name)
+		}
+		require.ErrorIs(t, c.Err(), context.DeadlineExceeded, name)
+	}
+	require.Equal(t, "v", c3.Value(key{}))
+}
+
+// Parent cancellation and a parent's own deadline are reported as themselves.
+func TestWithTimeoutParentEndsReportedAsThemselves(t *testing.T) {
+	defer goleak.VerifyNone(t)
+	m := NewManual(t0)
+
+	pc, cancelP := context.WithCancel(context.Background())
+	c, cancel := WithTimeout(pc, m, time.Hour)
+	defer cancel()
+	d, cancelD := context.WithCancel(c)
+	defer cancelD()
+	cancelP()
+	<-c.Done()
+	<-d.Done()
+	require.ErrorIs(t, c.Err(), context.Canceled)
+	require.ErrorIs(t, d.Err(), context.Canceled)
+	require.Zero(t, m.Pending(), "timer released when the parent ended")
+
+	pd, cancelPD := context.WithTimeout(context.Background(), 20*time.Millisecond)
+	defer cancelPD()
+	c2, cancel2 := WithTimeout(pd, m, time.Hour)
+	defer cancel2()
+	<-c2.Done()
+	require.ErrorIs(t, c2.Err(), context.DeadlineExceeded)
+	dl, ok := c2.Deadline()
+	require.True(t, ok, "the parent's deadline stays visible")
+	require.False(t, dl.IsZero())
+}
+
+// Cancelling a derived context does not end its parent, and cancel is idempotent.
+func TestWithTimeoutChildCancelIsLocal(t *testing.T) {
+	defer goleak.VerifyNone(t)
+	m := NewManual(t0)
+	p, cancel := WithTimeout(context.Background(), m, time.Hour)
+	c, cancelC := context.WithCancel(p)
+	cancelC()
+	require.ErrorIs(t, c.Err(), context.Canceled)
+	require.NoError(t, p.Err())
+	cancel()
+	cancel()
+	require.ErrorIs(t, p.Err(), context.Canceled)
 }

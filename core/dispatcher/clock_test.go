@@ -13,6 +13,8 @@ import (
 	"go.uber.org/goleak"
 )
 
+type clockTestKey struct{}
+
 var simStart = time.Date(2031, 3, 4, 5, 6, 7, 0, time.UTC)
 
 func clockConfig(clk clock.Clock) Config {
@@ -185,4 +187,36 @@ func TestClock_InboundRateRefillsOnClock(t *testing.T) {
 	require.EqualValues(t, 4, kind("b"), "bucket empty: refused")
 	clk.Advance(time.Second)
 	require.EqualValues(t, 3, kind("c"), "refilled after a simulated second")
+}
+
+// A handler that derives its own context from the one it was given and returns
+// that context's error is still classified as a handler timeout.
+func TestClock_HandlerTimeoutThroughDerivedContext(t *testing.T) {
+	defer goleak.VerifyNone(t)
+	clk := clock.NewManual(simStart)
+	f := transport.NewFakeWS("ocpp1.6")
+	reg := NewHandlerRegistry()
+	reg.Register("Hang", func(ctx context.Context, c *Conn, p []byte) ([]byte, error) {
+		d1, cancel1 := context.WithCancel(ctx)
+		defer cancel1()
+		d2, cancel2 := context.WithTimeout(context.WithValue(d1, clockTestKey{}, 1), 24*time.Hour)
+		defer cancel2()
+		<-d2.Done()
+		return nil, d2.Err()
+	})
+	cfg := clockConfig(clk)
+	cfg.HandlerTimeout = time.Hour
+	c := NewConn("CP_1", f, cfg, reg)
+	c.Start(context.Background())
+	defer func() { _ = c.Close(nil) }()
+
+	f.Inject([]byte(`[2,"h1","Hang",{}]`))
+	require.Eventually(t, func() bool { return clk.Pending() >= 1 }, 5*time.Second, time.Millisecond)
+	clk.Advance(time.Hour)
+	select {
+	case m := <-f.Sent():
+		require.Contains(t, string(m), `"InternalError","handler timed out"`)
+	case <-time.After(5 * time.Second):
+		t.Fatal("handler did not time out")
+	}
 }

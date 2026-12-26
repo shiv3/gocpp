@@ -14,6 +14,7 @@ package clock
 
 import (
 	"context"
+	"sync"
 	"time"
 )
 
@@ -111,31 +112,73 @@ func (r realTicker) C() <-chan time.Time { return r.t.C }
 
 // WithTimeout is context.WithTimeout on clock c: the returned context ends with
 // context.DeadlineExceeded once d has elapsed on c. On the real clock it is
-// exactly context.WithTimeout. On any other clock the context's Deadline
-// reports no deadline, because a deadline in c's time is meaningless to code
-// comparing it with the wall clock.
+// exactly context.WithTimeout. On any other clock the context has its own Done
+// channel and Err, so contexts derived from it see DeadlineExceeded too; the
+// context's own Deadline reports no deadline (a time in c's domain means nothing
+// to code comparing it with the wall clock), but a deadline of the parent stays
+// visible. A parent that ends first is reported as itself. context.Cause of the
+// returned context is its Err.
 func WithTimeout(parent context.Context, c Clock, d time.Duration) (context.Context, context.CancelFunc) {
 	if IsReal(c) {
 		return context.WithTimeout(parent, d)
 	}
-	inner, cancel := context.WithCancelCause(parent)
-	tc := &timeoutCtx{Context: inner}
-	timer := c.AfterFunc(d, func() { cancel(context.DeadlineExceeded) })
-	return tc, func() {
+	tc := &timeoutCtx{
+		// WithoutCancel: values only, and no cancelCtx in the chain, so contexts
+		// derived from tc watch tc's own Done and Err, not the parent's.
+		vals: context.WithoutCancel(parent),
+		pctx: parent,
+		done: make(chan struct{}),
+	}
+	timer := c.AfterFunc(d, func() { tc.end(context.DeadlineExceeded) })
+	stopParent := context.AfterFunc(parent, func() { tc.end(parent.Err()) })
+	rel := func() {
 		timer.Stop()
-		cancel(context.Canceled)
+		stopParent()
+	}
+	tc.mu.Lock()
+	tc.release = rel
+	ended := tc.err != nil
+	tc.mu.Unlock()
+	if ended { // a callback already ran, before release was known
+		rel()
+	}
+	return tc, func() { tc.end(context.Canceled) }
+}
+
+type timeoutCtx struct {
+	vals    context.Context // the parent without its cancellation
+	pctx    context.Context
+	done    chan struct{}
+	release func()
+
+	mu  sync.Mutex
+	err error
+}
+
+// end finishes the context with err, once.
+func (t *timeoutCtx) end(err error) {
+	t.mu.Lock()
+	if t.err != nil {
+		t.mu.Unlock()
+		return
+	}
+	t.err = err
+	close(t.done)
+	rel := t.release
+	t.mu.Unlock()
+	if rel != nil {
+		rel()
 	}
 }
 
-type timeoutCtx struct{ context.Context }
+func (t *timeoutCtx) Done() <-chan struct{} { return t.done }
 
-// Err reports DeadlineExceeded (not Canceled) when the clock timer ended it.
 func (t *timeoutCtx) Err() error {
-	err := t.Context.Err()
-	if err != nil && context.Cause(t.Context) == context.DeadlineExceeded { //nolint:errorlint // cause identity
-		return context.DeadlineExceeded
-	}
-	return err
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	return t.err
 }
 
-func (t *timeoutCtx) Deadline() (time.Time, bool) { return t.Context.Deadline() }
+func (t *timeoutCtx) Value(k any) any { return t.vals.Value(k) }
+
+func (t *timeoutCtx) Deadline() (time.Time, bool) { return t.pctx.Deadline() }
