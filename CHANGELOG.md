@@ -8,6 +8,9 @@ All notable changes to this project are documented here. The format is based on
 
 ### Added
 
+- compat/ocppgo: `compat.AllowGocppRuntime(d)` opts one injected
+  `*ocppj.DefaultServerDispatcher` in to the gocpp runtime without
+  `OCPPGO_COMPAT_RUNTIME=gocpp` (draft, needs owner decision). No ocpp-go package API changes.
 - Trace recording as Open OCPP Trace v1.1 JSONL (docs/trace-recording.md):
   `--trace-output` on `gocpp-csms serve` and `gocpp-gateway serve`, and the
   `gocpp-trace-proxy` command, a transparent recording proxy for stations talking

@@ -8,6 +8,7 @@
 //
 //	unset    the gocpp runtime for servers built without a custom ServerDispatcher
 //	gocpp    the gocpp runtime also for an injected *ocppj.DefaultServerDispatcher
+//	         (AllowGocppRuntime does the same for one dispatcher, in code)
 //	legacy   ocpp-go's original code path everywhere (operational fallback)
 package compat
 
@@ -31,6 +32,23 @@ func Runtime(s *ocppj.Server) string {
 		return "gocpp"
 	}
 	return "legacy"
+}
+
+// AllowGocppRuntime opts one dispatcher in to the gocpp runtime: an
+// ocppj.Server (or ocpp16/ocpp2 central system) built with d from now on runs on
+// gocpp, although the application passes its own dispatcher. Without it an
+// injected dispatcher keeps ocpp-go's original code (the application may drive
+// and inspect the dispatcher), unless OCPPGO_COMPAT_RUNTIME=gocpp is set for the
+// whole process. OCPPGO_COMPAT_RUNTIME=legacy still wins.
+//
+// Call it before the server is built. On the gocpp runtime the dispatcher's
+// queue map, pause/resume and pending-request bookkeeping are not used; only
+// its timeout (SetTimeout) is read, and SetOnRequestCanceled still reports
+// canceled requests. Use it when the dispatcher is passed only to size the queue
+// or set the timeout. It returns d for chaining; a nil d is returned unchanged.
+func AllowGocppRuntime(d *ocppj.DefaultServerDispatcher) *ocppj.DefaultServerDispatcher {
+	compatrt.Set(d, compatrt.KindOptIn, true)
+	return d
 }
 
 // SetCallTimeout sets how long an outbound request waits for its answer on a
