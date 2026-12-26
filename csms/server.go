@@ -721,6 +721,14 @@ func (s *Server) addConn(id string, c *Conn, res ...*slotReservation) bool {
 		// freshly connected one offline. Abort is non-blocking (the old socket gets
 		// a 1008 close frame from its closer goroutine); the rest of the teardown
 		// runs in the background. The caller fires connect(new) after we return.
+		// An answer the old socket already received but its reader has not
+		// processed yet (a station that answers Reset and reconnects at once) must
+		// not be failed as "replaced": wait, briefly, for the calls pending on the
+		// old connection. A peer that is gone ends the connection (read error), a
+		// peer that is silent costs the new connection at most replaceDrainBound.
+		if old.alive() {
+			old.inner.AwaitAnswers(replaceDrainBound)
+		}
 		old.inner.Abort(ocppj.ErrConnReplaced)
 		s.handleDisconnected(old, ocppj.ErrConnReplaced)
 		s.observeSession(old, observability.SessionClosed, ocppj.ErrConnReplaced)
@@ -728,6 +736,12 @@ func (s *Server) addConn(id string, c *Conn, res ...*slotReservation) bool {
 	}
 	return true
 }
+
+// replaceDrainBound is how long a connection that replaces another one with the
+// same id waits for the old one's pending calls to be answered (see addConn). It
+// only applies when the old connection has calls in flight and is still open, and
+// it ends as soon as they are answered or the old socket fails.
+const replaceDrainBound = 100 * time.Millisecond
 
 func (s *Server) removeConn(id string, c *Conn) bool {
 	s.mu.Lock()

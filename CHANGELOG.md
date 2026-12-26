@@ -8,6 +8,12 @@ All notable changes to this project are documented here. The format is based on
 
 ### Fixed
 
+- A charge point that answered a CALL (Reset) and reconnected at once could make the CSMS
+  report that CALL as failed with "connection replaced by a newer connection": the answer was
+  already on the old socket but not yet read when the new connection replaced it. A replacing
+  connection now waits, at most 100 ms, for the calls pending on the old one to be answered
+  (it ends as soon as they are, or the old socket fails); a silent old socket delays the new
+  connection by at most that bound.
 - The frame observer (`csms.WithFrameObserver`, and the `--trace-output` of gocpp-csms and
   gocpp-gateway built on it) could report an outgoing frame after the frame the peer sent in
   answer to it (a CALLRESULT before its CALL). Outgoing frames are now observed before they
