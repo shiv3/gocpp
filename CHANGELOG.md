@@ -8,6 +8,11 @@ All notable changes to this project are documented here. The format is based on
 
 ### Fixed
 
+- The same race in cluster and gateway mode: a session displaced by a newer one (session
+  registry reconcile, or the gateway's `ControlReplaced`) failed the calls pending on it as
+  "replaced" even when their answers were already on the socket. The old socket now gets the
+  same bounded wait (100 ms) on its own goroutine, so neither the reconcile loop, the link,
+  nor other stations are delayed.
 - A charge point that answered a CALL (Reset) and reconnected at once could make the CSMS
   report that CALL as failed with "connection replaced by a newer connection": the answer was
   already on the old socket but not yet read when the new connection replaced it. A replacing
