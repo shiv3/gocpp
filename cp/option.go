@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"time"
 
+	"github.com/shiv3/gocpp/core/clock"
 	"github.com/shiv3/gocpp/core/dispatcher"
 	"github.com/shiv3/gocpp/core/observability"
 	"github.com/shiv3/gocpp/core/ocppj/signing"
@@ -94,6 +95,17 @@ func WithRequireSignature(require bool) Option {
 // WithLogger sets the structured logger.
 func WithLogger(l *slog.Logger) Option {
 	return optionFunc(func(c *clientConfig) { c.dispatcher.Logger = l })
+}
+
+// WithClock runs the client's protocol timers on c instead of the wall clock:
+// the call timeout, the automatic Heartbeat, the reconnect back-off wait, the
+// read-idle watchdog, WebSocket ping pacing and the offline queue's call
+// timeout. A simulator that fast-forwards time passes its clock here. The
+// connection's write timeout, the pong wait and the dial and TLS handshake
+// timeouts stay on wall time, because they bound real network I/O. Nil is the
+// wall clock. See docs/simulated-time.md.
+func WithClock(c clock.Clock) Option {
+	return optionFunc(func(cfg *clientConfig) { cfg.dispatcher.Clock = c })
 }
 
 // WithCallTimeout sets the per-call timeout.

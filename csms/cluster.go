@@ -77,7 +77,7 @@ func (s *Server) claimSession(r *http.Request, cpID string, attrs map[string]str
 		}
 	}
 	sess, prev := s.sessions.claimPrev(r.Context(), storage.Session{
-		CPID: cpID, ConnectedAt: time.Now(), Meta: meta, Version: s.offeredVersion(r),
+		CPID: cpID, ConnectedAt: s.clk().Now(), Meta: meta, Version: s.offeredVersion(r),
 	})
 	return sess, prev, true
 }

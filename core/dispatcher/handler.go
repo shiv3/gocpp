@@ -7,6 +7,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/shiv3/gocpp/core/clock"
 	"github.com/shiv3/gocpp/core/ocppj"
 	"github.com/shiv3/gocpp/core/schema"
 )
@@ -187,6 +188,21 @@ func ConnContext(ctx context.Context) (context.Context, bool) {
 		return nil, false
 	}
 	return c.ctx, true
+}
+
+// Clock returns the clock the connection runs on (Config.Clock; the wall clock
+// when none was set).
+func (c *Conn) Clock() clock.Clock { return c.clk }
+
+// NowFromContext is the current time on the clock of the connection serving the
+// handler ctx. A handler that fills BootNotification or Heartbeat currentTime,
+// or compares an expiry date, calls it so the answer follows an injected
+// Config.Clock. Outside a handler context it is time.Now().
+func NowFromContext(ctx context.Context) time.Time {
+	if c, ok := ctx.Value(connKey{}).(*Conn); ok {
+		return c.clk.Now()
+	}
+	return time.Now()
 }
 
 // ConnFromContext returns the connection serving the handler ctx.

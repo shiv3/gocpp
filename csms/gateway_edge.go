@@ -112,6 +112,7 @@ func newEdge(s *Server, link gateway.GatewayLink, id string) *edge {
 	e.edgeMetric, _ = s.cfg.metrics.(observability.EdgeMetrics)
 	if c := s.cfg.gwAuthCache; c != nil {
 		e.auth = newAuthCache(*c)
+		e.auth.now = s.clk().Now
 	}
 	s.reg.SetFallback(e.forward)
 	s.reg.SetSendFallback(e.forwardSend)

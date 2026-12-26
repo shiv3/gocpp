@@ -6,6 +6,7 @@ import (
 	"log/slog"
 	"time"
 
+	"github.com/shiv3/gocpp/core/clock"
 	"github.com/shiv3/gocpp/core/observability"
 	"github.com/shiv3/gocpp/core/ocppj"
 	"github.com/shiv3/gocpp/core/ocppj/signing"
@@ -124,6 +125,14 @@ const DefaultMaxMessageSize int64 = 1 << 20
 
 // Config controls a single connection's behavior.
 type Config struct {
+	// Clock is the time source for the connection's protocol timers and
+	// timestamps: the call timeout, handler timeout, read-idle watchdog,
+	// WebSocket ping pacing, inbound rate limit, Stats and frame-observer
+	// times. Nil means the wall clock. The write timeout, the pong wait and
+	// the metrics latencies stay on wall time (they bound real I/O); see
+	// docs/simulated-time.md.
+	Clock clock.Clock
+
 	CallTimeout  time.Duration
 	WriteTimeout time.Duration
 	PingInterval time.Duration

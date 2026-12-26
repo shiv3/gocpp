@@ -2,7 +2,6 @@ package dispatcher
 
 import (
 	"errors"
-	"time"
 
 	"github.com/shiv3/gocpp/core/observability"
 	"github.com/shiv3/gocpp/core/ocppj"
@@ -16,7 +15,7 @@ func (c *Conn) observeInbound(raw []byte, parsed ocppj.Frame, perr error) {
 	}
 	ev := observability.FrameEvent{
 		CPID: c.id, Version: c.version, Direction: observability.FrameIn,
-		Raw: raw, Time: time.Now(),
+		Raw: raw, Time: c.clk.Now(),
 	}
 	if perr == nil {
 		ev.Type, ev.MsgID, ev.Action = parsed.Type, parsed.MsgID, parsed.Action
@@ -41,7 +40,7 @@ func (c *Conn) observeOutbound(raw []byte, werr error) {
 	}
 	ev := observability.FrameEvent{
 		CPID: c.id, Version: c.version, Direction: observability.FrameOut,
-		Raw: raw, Time: time.Now(), Err: werr,
+		Raw: raw, Time: c.clk.Now(), Err: werr,
 	}
 	// Best effort: our own encoder produced this, so it normally parses.
 	if f, err := ocppj.Parse(raw); err == nil {

@@ -6,6 +6,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/shiv3/gocpp/core/clock"
 	"github.com/shiv3/gocpp/core/dispatcher"
 	"github.com/shiv3/gocpp/core/ocppj"
 )
@@ -14,6 +15,7 @@ type outboundQueue struct {
 	mu            sync.Mutex
 	cond          *sync.Cond
 	capacity      int
+	clk           clock.Clock
 	callTimeout   time.Duration
 	retryInFlight bool
 	items         []*queuedOutboundCall
@@ -37,8 +39,9 @@ type queuedOutboundResult struct {
 	err     error
 }
 
-func newOutboundQueue(capacity int, callTimeout time.Duration, retryInFlight bool) *outboundQueue {
+func newOutboundQueue(capacity int, callTimeout time.Duration, retryInFlight bool, clk clock.Clock) *outboundQueue {
 	q := &outboundQueue{
+		clk:           clk,
 		capacity:      capacity,
 		callTimeout:   callTimeout,
 		retryInFlight: retryInFlight,
@@ -53,7 +56,7 @@ func (q *outboundQueue) call(ctx context.Context, action string, payload []byte)
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
-	callCtx, cancel := context.WithTimeout(ctx, q.callTimeout)
+	callCtx, cancel := clock.WithTimeout(ctx, q.clk, q.callTimeout)
 	item := &queuedOutboundCall{
 		ctx:     callCtx,
 		cancel:  cancel,

@@ -66,14 +66,14 @@ func (c *serverConfig) buildEdgeResponders() map[string]EdgeResponder {
 		m[k] = v
 	}
 	if _, set := m["Heartbeat"]; c.edgeHeartbeat && !set {
-		when, enc := c.edgeHeartbeatWhen, c.edgeTimeEncoding
+		when, enc, clk := c.edgeHeartbeatWhen, c.edgeTimeEncoding, c.clk()
 		m["Heartbeat"] = func(_ context.Context, req EdgeRequest) ([]byte, bool) {
 			for _, w := range when {
 				if w != nil && !w(req) {
 					return nil, false
 				}
 			}
-			return heartbeatPayload(time.Now(), enc), true
+			return heartbeatPayload(clk.Now(), enc), true
 		}
 	}
 	return m

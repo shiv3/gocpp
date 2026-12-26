@@ -7,6 +7,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/shiv3/gocpp/core/clock"
 	"github.com/shiv3/gocpp/core/observability"
 	"github.com/shiv3/gocpp/core/ocppj"
 )
@@ -107,6 +108,8 @@ func WithTenantLimits(l TenantLimits) Option {
 type tenants struct {
 	cfg     TenantLimits
 	metrics observability.TenantMetrics
+	// clk is the server clock (nil = wall time); set by the server.
+	clk clock.Clock
 
 	mu   sync.Mutex
 	byID map[string]*tenantState
@@ -200,7 +203,7 @@ func (t *tenants) state(id string) *tenantState {
 		s.label = id
 	}
 	if len(t.byID) >= t.nextSweep {
-		t.sweepLocked(time.Now())
+		t.sweepLocked(clock.Or(t.clk).Now())
 	}
 	t.byID[id] = s
 	return s
@@ -333,7 +336,7 @@ func (t *tenants) newConn(s *tenantState) *tenantConn {
 // gate is the dispatcher.InboundGate of the session.
 func (c *tenantConn) gate(ocppj.Frame) *ocppj.CallError {
 	t, s := c.t, c.s
-	if s.limit.MessageRate > 0 && !s.allow(c.share, time.Now()) {
+	if s.limit.MessageRate > 0 && !s.allow(c.share, clock.Or(t.clk).Now()) {
 		if t.metrics != nil {
 			t.metrics.TenantRejected(s.label, "messages")
 		}

@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/shiv3/gocpp/core/auth"
+	"github.com/shiv3/gocpp/core/clock"
 	"github.com/shiv3/gocpp/core/dispatcher"
 	"github.com/shiv3/gocpp/core/observability"
 	"github.com/shiv3/gocpp/core/ocppj/signing"
@@ -20,6 +21,9 @@ import (
 	"github.com/shiv3/gocpp/internal/actionset"
 	"go.opentelemetry.io/otel/trace"
 )
+
+// clk is the configured clock, the wall clock when none was set.
+func (c *serverConfig) clk() clock.Clock { return clock.Or(c.dispatcher.Clock) }
 
 type serverConfig struct {
 	// lenientExtras holds the opt-in repairs of lenient mode (empty numbers,
@@ -166,6 +170,23 @@ type ConnTimeouts struct {
 // connection uses the server-wide settings.
 func WithConnConfig(fn func(r *http.Request, cpID string, t *ConnTimeouts)) Option {
 	return optionFunc(func(c *serverConfig) { c.connConfig = fn })
+}
+
+// WithClock runs the server's protocol timers and timestamps on c instead of
+// the wall clock, so a CSMS can run at simulated or accelerated time: call and
+// handler timeouts, the read-idle watchdog, WebSocket ping pacing, the
+// per-connection inbound rate limit, tenant message limits, session timestamps
+// (Stats, SessionClosed durations, session events) and the gateway's edge
+// Heartbeat responder (WithEdgeHeartbeat answers with c's time, so stations sync
+// to simulated time). Handlers that build a BootNotification or Heartbeat
+// response themselves read their own clock; hand them the same c.
+//
+// Stays on wall time: the connection write timeout and pong wait, the accept
+// rate limit and drain pacing, the session-registry lease and gateway deadlines
+// exchanged between processes. See docs/simulated-time.md. Nil is the wall
+// clock.
+func WithClock(c clock.Clock) Option {
+	return optionFunc(func(cfg *serverConfig) { cfg.dispatcher.Clock = c })
 }
 
 // WithCallTimeout sets the per-call timeout.

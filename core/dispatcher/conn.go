@@ -14,6 +14,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/shiv3/gocpp/core/clock"
 	"github.com/shiv3/gocpp/core/ocppj"
 	"github.com/shiv3/gocpp/core/transport"
 )
@@ -101,12 +102,16 @@ type Conn struct {
 	// as a monotonic offset from monoBase, so the read idle watchdog is immune to
 	// wall-clock steps (lastRecv is wall time, for Stats only).
 	monoBase time.Time
+	// clk is cfg.Clock (wall time when nil); clkBase is its reading at Start, the
+	// origin of recvMono.
+	clk      clock.Clock
+	clkBase  time.Time
 	recvMono atomic.Int64
 	tmu      sync.Mutex // guards the fields below
 	// timersStopped is set at teardown; no timer callback may start after it.
 	timersStopped bool
-	wdTimer       *time.Timer
-	pingTimer     *time.Timer
+	wdTimer       clock.Timer
+	pingTimer     clock.Timer
 	// pingEvery is the current ping interval (cfg.PingInterval at start,
 	// SetPingInterval later); pingInFlight is set while a ping awaits its pong.
 	pingEvery    time.Duration
@@ -165,6 +170,7 @@ func NewConnShared(id string, ws transport.WS, cfg *Config, reg *HandlerRegistry
 		done: make(chan struct{}),
 		cfg:  cfg,
 	}
+	c.clk = clock.Or(cfg.Clock)
 	c.pipe = NewPipeline(cfg, c.version, id)
 	return c
 }
@@ -256,8 +262,8 @@ func (c *Conn) Stats() ConnStats {
 // It is safe to call from the websocket read goroutine (e.g. ping/pong
 // callbacks): it only stores two timestamps and never blocks.
 func (c *Conn) NoteActivity() {
-	c.lastRecv.Store(time.Now().UnixNano())
-	c.recvMono.Store(int64(time.Since(c.monoBase)))
+	c.lastRecv.Store(c.clk.Now().UnixNano())
+	c.recvMono.Store(int64(clock.Since(c.clk, c.clkBase)))
 }
 
 func cloneConnMetadata(meta ConnMetadata) ConnMetadata {
@@ -397,7 +403,8 @@ func (c *Conn) teardown() {
 // Start launches the connection goroutines bound to parent.
 func (c *Conn) Start(parent context.Context) {
 	c.ctx, c.cancel = context.WithCancelCause(parent)
-	now := time.Now().UnixNano()
+	c.clkBase = c.clk.Now()
+	now := c.clkBase.UnixNano()
 	c.aborter, _ = c.ws.(transport.Aborter)
 	c.noCancel = context.WithoutCancel(c.ctx)
 	c.handlerBase = context.WithValue(c.noCancel, connKey{}, c)
@@ -620,7 +627,7 @@ func (c *Conn) routeInbound(frame ocppj.Frame) bool {
 		ce := &ocppj.CallError{Code: ocppj.ErrorCode(frame.ErrCode), Description: frame.ErrDesc, RawDetails: cloneRaw(frame.ErrData), IsResultError: true}
 		c.pending.resolve(frame.MsgID, rawResult{err: ce})
 	case ocppj.Call, ocppj.Send:
-		if c.cfg.InboundRate > 0 && !c.rate.allow(c.cfg.InboundRate, c.cfg.InboundBurst, time.Now()) {
+		if c.cfg.InboundRate > 0 && !c.rate.allow(c.cfg.InboundRate, c.cfg.InboundBurst, c.clk.Now()) {
 			c.inboundRateLimited(frame)
 			return true
 		}

@@ -13,6 +13,7 @@ import (
 
 	"github.com/cenkalti/backoff/v4"
 	"github.com/coder/websocket"
+	"github.com/shiv3/gocpp/core/clock"
 	"github.com/shiv3/gocpp/core/dispatcher"
 	"github.com/shiv3/gocpp/core/ocppj"
 	"github.com/shiv3/gocpp/core/schema"
@@ -85,7 +86,7 @@ func NewClient(cpID, csmsURL string, opts ...Option) *Client {
 		reg: dispatcher.NewHandlerRegistry(),
 	}
 	if cfg.offlineQueueCapacity > 0 {
-		client.queue = newOutboundQueue(cfg.offlineQueueCapacity, cfg.dispatcher.CallTimeout, cfg.retryInFlight)
+		client.queue = newOutboundQueue(cfg.offlineQueueCapacity, cfg.dispatcher.CallTimeout, cfg.retryInFlight, cfg.dispatcher.Clock)
 	}
 	client.hbInterval.Store(int64(cfg.heartbeatInterval))
 	client.pingInterval.Store(int64(cfg.dispatcher.PingInterval))
@@ -95,6 +96,9 @@ func NewClient(cpID, csmsURL string, opts ...Option) *Client {
 	}
 	return client
 }
+
+// Clock is the clock the client runs on (WithClock), the wall clock by default.
+func (c *Client) Clock() clock.Clock { return clock.Or(c.cfg.dispatcher.Clock) }
 
 // SetHeartbeatInterval changes the interval of the automatic Heartbeat
 // (WithHeartbeatInterval) at run time, for the current connection and every
@@ -225,7 +229,7 @@ func (c *Client) heartbeatLoop(dconn *dispatcher.Conn) {
 // heartbeatEvery sends Heartbeat every d until changed is closed (true) or the
 // connection ends (false).
 func (c *Client) heartbeatEvery(ctx context.Context, dconn *dispatcher.Conn, d time.Duration, changed <-chan struct{}) bool {
-	t := time.NewTicker(d)
+	t := clock.Or(c.cfg.dispatcher.Clock).NewTicker(d)
 	defer t.Stop()
 	for {
 		select {
@@ -233,7 +237,7 @@ func (c *Client) heartbeatEvery(ctx context.Context, dconn *dispatcher.Conn, d t
 			return false
 		case <-changed:
 			return true
-		case <-t.C:
+		case <-t.C():
 			if _, err := dispatcher.DoCall(ctx, dconn, "Heartbeat", []byte("{}")); err != nil && ctx.Err() == nil {
 				c.cfg.dispatcher.Logger.WarnContext(ctx, "heartbeat failed", "err", err)
 			}
@@ -422,9 +426,11 @@ func (c *Client) run(ctx context.Context, bo backoff.BackOff) error {
 		if delay == backoff.Stop {
 			return err
 		}
+		wait := clock.Or(c.cfg.dispatcher.Clock).NewTimer(delay)
 		select {
-		case <-time.After(delay):
+		case <-wait.C():
 		case <-ctx.Done():
+			wait.Stop()
 			return nil
 		}
 	}

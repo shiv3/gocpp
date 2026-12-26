@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"strings"
 
+	"github.com/shiv3/gocpp/core/clock"
 	"github.com/shiv3/gocpp/core/ocppj"
 	"github.com/shiv3/gocpp/core/schema"
 	"go.opentelemetry.io/otel/attribute"
@@ -150,7 +151,7 @@ func (p *Pipeline) RunCall(ctx context.Context, frame *ocppj.Frame, h func(ctx c
 // handlerTimeout applies Config.HandlerTimeout, if set, to ctx.
 func (p *Pipeline) handlerTimeout(ctx context.Context) (context.Context, context.CancelFunc) {
 	if p.cfg.HandlerTimeout > 0 {
-		return context.WithTimeout(ctx, p.cfg.HandlerTimeout)
+		return clock.WithTimeout(ctx, p.cfg.Clock, p.cfg.HandlerTimeout)
 	}
 	return ctx, func() {}
 }
