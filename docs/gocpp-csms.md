@@ -219,6 +219,7 @@ on the command line wins. An environment value that does not parse is a usage er
 | `--data-transfer-vendors` | empty | vendorIds (and messageIds) whose DataTransfer is `Accepted`, see "Answers to the charge point" |
 | `--tariff-per-kwh` | empty | price per kWh for `totalCost` in 2.x TransactionEvent `Ended` answers, see "Answers to the charge point" |
 | `--boot-statuses` | empty | `cpId=Pending[:N]` / `cpId=Rejected[:N]` BootNotification answers, see "Answers to the charge point" |
+| `--trace-output` | empty | every frame of every charge point, both directions, as Open OCPP Trace v1.1 JSONL ([trace-recording.md](trace-recording.md)); the legacy `--record` format is unchanged |
 | `--record` | `false` | NDJSON frame lines on stdout (format of the legacy mode) |
 | `--announce` | `false` | `E2E_CSMS_PORTS {"ocpp":N,"http":N}` as the first stdout line |
 

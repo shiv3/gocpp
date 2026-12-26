@@ -38,6 +38,7 @@ import (
 	"github.com/shiv3/gocpp/core/observability"
 	"github.com/shiv3/gocpp/core/observability/metrics/prom"
 	"github.com/shiv3/gocpp/csms"
+	"github.com/shiv3/gocpp/internal/octrace"
 )
 
 // Server is a configured serve-mode CSMS.
@@ -45,6 +46,7 @@ type Server struct {
 	cfg    *config.Config
 	logger *slog.Logger
 	rec    *recorder.Recorder
+	trace  *octrace.Observer // nil unless --trace-output
 	out    *bufio.Writer
 	hooks  *Hooks
 	rt     *Runtime
@@ -93,6 +95,14 @@ func New(cfg *config.Config, logger *slog.Logger, stdout io.Writer, exts ...Exte
 	h := &Hooks{Config: cfg, Logger: logger, Inbound: in, Txns: txns, Recorder: rec, Metrics: promReg}
 	if len(cfg.BootStatuses) > 0 {
 		h.FrameObserver(in.ObserveBootFrames)
+	}
+	if cfg.TraceOutput != "" {
+		tw, err := octrace.OpenFile(cfg.TraceOutput)
+		if err != nil {
+			return nil, fmt.Errorf("--trace-output: %w", err)
+		}
+		s.trace = octrace.NewObserver(tw, 0)
+		h.FrameObserver(s.trace.FrameObserver())
 	}
 	if h.authenticator, err = defaultAuthenticator(cfg); err != nil {
 		return nil, err
@@ -258,6 +268,14 @@ func (s *Server) Shutdown(ctx context.Context) error {
 		}
 		if err := s.ocppHTTP.Shutdown(ctx); err != nil && !errors.Is(err, context.Canceled) {
 			errs = append(errs, fmt.Errorf("shutdown OCPP server: %w", err))
+		}
+		if s.trace != nil {
+			if err := s.trace.Close(); err != nil {
+				errs = append(errs, fmt.Errorf("close trace output: %w", err))
+			}
+			if n := s.trace.Dropped(); n > 0 {
+				s.logger.Warn("trace output dropped frames (queue full)", "dropped", n)
+			}
 		}
 		if s.rec != nil {
 			if err := s.rec.Flush(); err != nil {

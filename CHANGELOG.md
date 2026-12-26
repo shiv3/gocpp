@@ -6,6 +6,14 @@ All notable changes to this project are documented here. The format is based on
 
 ## [Unreleased]
 
+### Added
+
+- Trace recording as Open OCPP Trace v1.1 JSONL (docs/trace-recording.md):
+  `--trace-output` on `gocpp-csms serve` and `gocpp-gateway serve`, and the
+  `gocpp-trace-proxy` command, a transparent recording proxy for stations talking
+  to any CSMS (Authorization never written, `--redact-idtags`). No exported API
+  changes: the writer lives in `internal/octrace`.
+
 ## [0.5.0] - 2026-12-25
 
 Modules tagged with this release: `addons/link-grpc`, `addons/link-nats`,

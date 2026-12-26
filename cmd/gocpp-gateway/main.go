@@ -32,6 +32,7 @@ import (
 	linkgrpc "github.com/shiv3/gocpp/addons/link-grpc"
 	linknats "github.com/shiv3/gocpp/addons/link-nats"
 	registryredis "github.com/shiv3/gocpp/addons/registry-redis"
+	"github.com/shiv3/gocpp/core/observability"
 	"github.com/shiv3/gocpp/core/observability/metrics/prom"
 	"github.com/shiv3/gocpp/core/storage"
 	"github.com/shiv3/gocpp/core/transport"
@@ -39,6 +40,7 @@ import (
 	"github.com/shiv3/gocpp/gateway"
 	"github.com/shiv3/gocpp/gateway/admin"
 	"github.com/shiv3/gocpp/gateway/routepolicy"
+	"github.com/shiv3/gocpp/internal/octrace"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/credentials"
 	"google.golang.org/grpc/keepalive"
@@ -204,9 +206,13 @@ func serve(args []string) error {
 	if err != nil {
 		return err
 	}
+	var tapFrameObserver observability.FrameObserver
 	if tapEx != nil {
 		if !cfg.TapNoFrames {
-			opts = append(opts, csms.WithFrameObserver(tapEx.FrameObserver()))
+			tapFrameObserver = tapEx.FrameObserver()
+			if cfg.TraceOutput == "" {
+				opts = append(opts, csms.WithFrameObserver(tapFrameObserver))
+			}
 		}
 		if !cfg.TapNoSessions {
 			opts = append(opts, csms.WithSessionObserver(tapEx.SessionObserver()))
@@ -216,6 +222,20 @@ func serve(args []string) error {
 			fctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 			defer cancel()
 			_ = tapEx.Close(fctx)
+		}()
+	}
+	if cfg.TraceOutput != "" {
+		tw, err := octrace.OpenFile(cfg.TraceOutput)
+		if err != nil {
+			return fmt.Errorf("--trace-output: %w", err)
+		}
+		obs := octrace.NewObserver(tw, 0)
+		opts = append(opts, csms.WithFrameObserver(chainFrameObservers(tapFrameObserver, obs.FrameObserver())))
+		defer func() {
+			_ = obs.Close()
+			if n := obs.Dropped(); n > 0 {
+				log.Warn("trace output dropped frames (queue full)", "dropped", n)
+			}
 		}()
 	}
 	var rdb *redis.Client
@@ -546,4 +566,16 @@ func drainAndStop(cfg config, log *slog.Logger, gw *csms.Server, wsSrv *http.Ser
 	}
 	_ = adminSrv.Shutdown(dctx)
 	_ = metricsSrv.Shutdown(dctx)
+}
+
+// chainFrameObservers calls each non-nil observer in order. csms.WithFrameObserver
+// keeps one function, so the tap and the trace recorder share it.
+func chainFrameObservers(obs ...observability.FrameObserver) observability.FrameObserver {
+	return func(ctx context.Context, ev observability.FrameEvent) {
+		for _, o := range obs {
+			if o != nil {
+				o(ctx, ev)
+			}
+		}
+	}
 }
