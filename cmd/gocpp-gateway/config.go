@@ -74,6 +74,7 @@ type config struct {
 	LogLevel     string
 
 	EdgeHeartbeat bool
+	TraceOutput   string // file receiving every frame as Open OCPP Trace v1.1 JSONL
 	TapJSONL      string // file receiving frame/session events as JSON lines
 	TapNATS       bool   // publish frame/session events on NATS
 	TapSample     int    // export 1 frame in N
@@ -229,6 +230,7 @@ func parseConfig(args []string) (config, error) {
 	fs.DurationVar(&c.CallTimeout, "call-timeout", envDur("CALL_TIMEOUT", 30*time.Second), "timeout of CSMS calls to chargers")
 	fs.DurationVar(&c.DrainWindow, "drain-window", envDur("DRAIN_WINDOW", 5*time.Minute), "window in which sessions are closed on SIGTERM")
 	fs.BoolVar(&c.EdgeHeartbeat, "edge-heartbeat", env("EDGE_HEARTBEAT", "") == "true", "answer Heartbeat at the gateway without a backend hop (the backend no longer sees Heartbeats)")
+	fs.StringVar(&c.TraceOutput, "trace-output", env("TRACE_OUTPUT", ""), "append every frame of every station, both directions, to this file as Open OCPP Trace v1.1 JSONL (off by default; see docs/trace-recording.md)")
 	fs.StringVar(&c.TapJSONL, "tap-jsonl", env("TAP_JSONL", ""), "append frame and session events to this file as JSON lines (lossy, bounded; never slows connections)")
 	fs.BoolVar(&c.TapNATS, "tap-nats", env("TAP_NATS", "") == "true", "publish frame and session events on NATS (<nats-prefix>.tap.frame.<cp>, .tap.session.<cp>); uses --nats-url")
 	fs.IntVar(&c.TapSample, "tap-sample", envInt("TAP_SAMPLE", 1), "export one frame out of every N (sessions are never sampled)")

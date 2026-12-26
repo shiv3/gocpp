@@ -250,6 +250,9 @@ defer ex.Close(ctx)                                 // flushes the buffer
   `--tap-buffer`, `--tap-max-frame`, `--tap-skip-heartbeat`, `--tap-no-frames`,
   `--tap-no-sessions`. Frames contain whatever the chargers send (idTags,
   possibly personal data): protect the sink like the traffic itself.
+- `--trace-output FILE` is a second, independent frame recorder in the Open OCPP
+  Trace v1.1 format, for analysis and replay by other tools; see
+  [trace-recording.md](trace-recording.md).
 
 ## The gRPC link and the reference binary
 

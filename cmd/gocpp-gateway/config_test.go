@@ -110,3 +110,12 @@ func TestNATSLinkUnprotected(t *testing.T) {
 		require.False(t, natsLinkUnprotected(c), name)
 	}
 }
+
+func TestParseConfig_TraceOutputFlagOffByDefault(t *testing.T) {
+	c, err := parseConfig([]string{"--id", "g", "--link-insecure"})
+	require.NoError(t, err)
+	require.Empty(t, c.TraceOutput)
+	c, err = parseConfig([]string{"--id", "g", "--link-insecure", "--trace-output", "t.jsonl"})
+	require.NoError(t, err)
+	require.Equal(t, "t.jsonl", c.TraceOutput)
+}

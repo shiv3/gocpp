@@ -263,6 +263,7 @@ an untyped CSMS→CP operation, use `csms.CallRaw(ctx, conn, action, payloadJSON
 go install github.com/shiv3/gocpp/cmd/gocpp-validate@latest
 go install github.com/shiv3/gocpp/cmd/gocpp-sim@latest
 go install github.com/shiv3/gocpp/cmd/gocpp-csms@latest
+go install github.com/shiv3/gocpp/cmd/gocpp-trace-proxy@latest
 ```
 
 - `gocpp-validate --version 2.0.1 --action BootNotification msg.json` — validate a
@@ -276,6 +277,10 @@ go install github.com/shiv3/gocpp/cmd/gocpp-csms@latest
   `gocpp-csms --version 1.6` is the single-version mode of the ocpp-cp-simulator e2e
   suite (frame recorder on stdout, control API to send commands and switch the
   answers). See [docs/gocpp-csms.md](docs/gocpp-csms.md).
+- `gocpp-trace-proxy --upstream wss://csms.example --trace-output trace.jsonl` — a
+  transparent proxy that records what real stations do on the wire as Open OCPP
+  Trace JSONL (also `--trace-output` on `gocpp-csms` and `gocpp-gateway`). See
+  [docs/trace-recording.md](docs/trace-recording.md).
 
 ## Testing
 

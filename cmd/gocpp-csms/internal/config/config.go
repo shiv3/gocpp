@@ -188,6 +188,9 @@ type Config struct {
 	// every charge point Accepted.
 	BootStatuses map[string]BootStatus
 
+	// TraceOutput, if set, is a file receiving every frame of every charge
+	// point as Open OCPP Trace v1.1 JSONL (docs/trace-recording.md).
+	TraceOutput string
 	// Record writes the NDJSON frame log on stdout.
 	Record bool
 	// Announce writes the E2E_CSMS_PORTS sentinel as the first stdout line.
@@ -232,6 +235,7 @@ func Bind(b *Binder) *Config {
 	b.Var(dataTransferVendorsValue{&c.DataTransferVendors}, "data-transfer-vendors", "", "comma-separated vendorId[=messageId+messageId] entries whose charge point DataTransfer is answered Accepted (a listed vendor with other messageIds gets UnknownMessageId), for example com.example,org.acme=Ping+Status")
 	b.Var(tariffValue{&c.TariffPerKWh}, "tariff-per-kwh", "", "price per kWh: answer 2.x TransactionEvent Ended with totalCost = energy x price (0 = free transactions, totalCost 0.00); empty = no totalCost")
 	b.Var(bootStatusesValue{&c.BootStatuses}, "boot-statuses", "", "comma-separated cpId=Pending or cpId=Rejected entries answered instead of Accepted in BootNotification, optionally :N for only the first N boots (then Accepted), for example CP1=Pending:1,CP2=Rejected; 2.x connections get SecurityError for other CALLs meanwhile")
+	b.String(&c.TraceOutput, "trace-output", "", "append every frame of every charge point, both directions, to this file as Open OCPP Trace v1.1 JSONL (off by default)")
 	b.Bool(&c.Record, "record", false, "write one NDJSON line per received charge point CALL on stdout")
 	b.Bool(&c.Announce, "announce", false, `write "E2E_CSMS_PORTS {\"ocpp\":N,\"http\":N}" as the first stdout line`)
 	return c
