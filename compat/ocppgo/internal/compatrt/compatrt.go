@@ -199,6 +199,7 @@ func Get[T any](p *T, kind string) (any, bool) {
 const (
 	KindNative  = "native"  // *ws.Server -> Native
 	KindRuntime = "runtime" // *ocppj.Server -> its runtime
+	KindOptIn   = "optin"   // *ocppj.DefaultServerDispatcher -> true: serve with the gocpp runtime
 	kindInline  = "inline"
 )
 

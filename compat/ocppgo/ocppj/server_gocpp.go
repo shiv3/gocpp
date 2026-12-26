@@ -754,6 +754,8 @@ func answerID(data []byte) (string, bool) {
 //   - a dispatcher passed by the application: ocpp-go's original code, because the
 //     application may drive and inspect that dispatcher itself.
 //
+// compat.AllowGocppRuntime(d) selects gocpp for one injected
+// *DefaultServerDispatcher without the environment variable.
 // OCPPGO_COMPAT_RUNTIME=gocpp also selects gocpp for an injected
 // *DefaultServerDispatcher (CI runs ocpp-go's suites that way); =legacy forces
 // the original code everywhere.
@@ -764,6 +766,11 @@ func useGocppRuntime(injected ServerDispatcher) bool {
 	case "gocpp":
 		_, isDefault := injected.(*DefaultServerDispatcher)
 		return injected == nil || isDefault
+	}
+	if d, ok := injected.(*DefaultServerDispatcher); ok {
+		// compat.AllowGocppRuntime: this application opted in for this dispatcher.
+		_, optedIn := compatrt.Get(d, compatrt.KindOptIn)
+		return optedIn
 	}
 	return injected == nil
 }

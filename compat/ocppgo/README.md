@@ -85,6 +85,9 @@ sockets and the runtime is fed through its message handler. In that case:
 |---|---|
 | `ocpp16.NewCentralSystem(nil, ws)`, `ocppj.NewServer(ws, nil, nil)` | gocpp |
 | the application passes its own `ServerDispatcher` | ocpp-go's original code |
+| the application passes its own `*ocppj.DefaultServerDispatcher` and calls `compat.AllowGocppRuntime(d)` | gocpp |
+
+`compat.AllowGocppRuntime(d)` opts one injected `*ocppj.DefaultServerDispatcher` in to the gocpp runtime in code (for an application that passes the dispatcher only to size the queue or set the timeout); on gocpp the dispatcher's queue map and pause/resume are not used, only its timeout. A custom `ServerDispatcher` implementation always keeps the original code.
 
 `OCPPGO_COMPAT_RUNTIME=legacy` forces ocpp-go's original code path everywhere
 (operational fallback); `=gocpp` also routes an injected
