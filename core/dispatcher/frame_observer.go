@@ -33,7 +33,8 @@ func (c *Conn) observeInbound(raw []byte, parsed ocppj.Frame, perr error) {
 	c.callObserver(ev)
 }
 
-// observeOutbound reports a frame the sender just attempted to write.
+// observeOutbound reports a frame the sender is about to write (werr nil) or
+// failed to write (werr set).
 func (c *Conn) observeOutbound(raw []byte, werr error) {
 	if c.cfg.FrameObserver == nil {
 		return

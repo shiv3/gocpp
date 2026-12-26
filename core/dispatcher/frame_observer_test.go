@@ -146,10 +146,14 @@ func TestFrameObserver_WriteErrorReported(t *testing.T) {
 	defer func() { _ = c.Close(nil) }()
 	_, err := DoCall(context.Background(), c, "Heartbeat", []byte(`{}`))
 	require.Error(t, err)
-	evs := rec.waitN(t, 1)
+	// Reported before the write (no error), and again with the write error.
+	evs := rec.waitN(t, 2)
 	require.Equal(t, observability.FrameOut, evs[0].Direction)
-	require.EqualError(t, evs[0].Err, "write failed")
-	require.Equal(t, "Heartbeat", evs[0].Action)
+	require.NoError(t, evs[0].Err)
+	require.Equal(t, observability.FrameOut, evs[1].Direction)
+	require.EqualError(t, evs[1].Err, "write failed")
+	require.Equal(t, "Heartbeat", evs[1].Action)
+	require.Equal(t, evs[0].MsgID, evs[1].MsgID)
 }
 
 func TestFrameObserver_PanicRecovered(t *testing.T) {

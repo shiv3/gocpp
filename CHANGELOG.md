@@ -6,6 +6,14 @@ All notable changes to this project are documented here. The format is based on
 
 ## [Unreleased]
 
+### Fixed
+
+- The frame observer (`csms.WithFrameObserver`, and the `--trace-output` of gocpp-csms and
+  gocpp-gateway built on it) could report an outgoing frame after the frame the peer sent in
+  answer to it (a CALLRESULT before its CALL). Outgoing frames are now observed before they
+  are written. A frame whose write then fails is reported a second time with `Err` set (the
+  trace records it with `writeError`); a result never appears without its call.
+
 ### Added
 
 - Trace recording as Open OCPP Trace v1.1 JSONL (docs/trace-recording.md):
