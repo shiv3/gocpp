@@ -332,6 +332,12 @@ func (c *Conn) Done() <-chan struct{} {
 	return c.inner.Context().Done()
 }
 
+// NowFromContext is the current time on the server clock (WithClock) for the
+// connection serving an inbound handler: use it for BootNotification and
+// Heartbeat currentTime and for expiry checks, so a CSMS running at simulated
+// time answers in simulated time. Outside a handler context it is time.Now().
+func NowFromContext(ctx context.Context) time.Time { return dispatcher.NowFromContext(ctx) }
+
 // ConnFromContext returns the connection serving an inbound handler from the
 // handler's ctx. ok is false outside a handler context.
 func ConnFromContext(ctx context.Context) (*Conn, bool) {

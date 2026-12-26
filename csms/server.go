@@ -14,6 +14,7 @@ import (
 
 	"github.com/coder/websocket"
 	"github.com/shiv3/gocpp/core/auth"
+	"github.com/shiv3/gocpp/core/clock"
 	"github.com/shiv3/gocpp/core/dispatcher"
 	"github.com/shiv3/gocpp/core/observability"
 	"github.com/shiv3/gocpp/core/ocppj"
@@ -146,6 +147,7 @@ func NewServer(opts ...Option) *Server {
 	s.sessMetrics, _ = cfg.metrics.(observability.SessionMetrics)
 	if cfg.tenantLimits != nil {
 		s.tenants = newTenants(*cfg.tenantLimits, cfg.metrics)
+		s.tenants.clk = cfg.clk()
 	}
 	if cfg.link == nil {
 		// A processing tier holds no sockets, so it has nothing to claim or
@@ -445,11 +447,11 @@ func (s *Server) serveWS(w http.ResponseWriter, r *http.Request) {
 		dconn.SetAttachment(&sessionRef{s: sess, srv: s})
 	case s.cfg.sessionAttrs != nil || edgeReply.Attrs != nil:
 		// Not clustered (or unclaimed): attributes still travel with the connection.
-		local := storage.Session{CPID: cpID, ConnectedAt: time.Now()}
+		local := storage.Session{CPID: cpID, ConnectedAt: s.clk().Now()}
 		local.Meta, _ = storage.MergeAttrs(nil, attrs)
 		dconn.SetAttachment(&sessionRef{s: local, srv: s})
 	}
-	conn := &Conn{inner: dconn, gone: make(chan struct{}), gw: gws, tenantRelease: tenantRelease, openedAt: time.Now()}
+	conn := &Conn{inner: dconn, gone: make(chan struct{}), gw: gws, tenantRelease: tenantRelease, openedAt: s.clk().Now()}
 	// gone is closed by connCleanup once the connection is registered; every
 	// earlier return closes it here.
 	registered := false
@@ -755,7 +757,7 @@ func (s *Server) observeSession(c *Conn, kind observability.SessionEventKind, ca
 		sess, _ := c.Session()
 		ev := observability.SessionEvent{
 			Kind: kind, CPID: c.ID(), Version: c.Version(), RemoteAddr: c.RemoteAddr(),
-			Epoch: sess.Epoch, Attrs: sess.Attrs(), Time: time.Now(),
+			Epoch: sess.Epoch, Attrs: sess.Attrs(), Time: s.clk().Now(),
 		}
 		if kind == observability.SessionClosed {
 			if cause != nil && !errors.Is(cause, ocppj.ErrConnClosed) {
@@ -955,7 +957,7 @@ func (s *Server) sessionClosed(c *dispatcher.Conn, cause error) {
 	case cause == nil || errors.Is(cause, ocppj.ErrConnClosed):
 		code, label = "1000", "other"
 	}
-	s.sessMetrics.SessionClosed(string(c.Version()), time.Since(c.Stats().ConnectedAt), code, label)
+	s.sessMetrics.SessionClosed(string(c.Version()), clock.Since(s.clk(), c.Stats().ConnectedAt), code, label)
 }
 
 // waitSplit detaches the in-process backend of a split server, waiting briefly
@@ -1001,3 +1003,9 @@ func refusalText(status int) string {
 		return "unauthorized"
 	}
 }
+
+// Clock is the clock the server runs on (WithClock), the wall clock by default.
+func (s *Server) Clock() clock.Clock { return s.clk() }
+
+// clk is the server's clock (WithClock), the wall clock by default.
+func (s *Server) clk() clock.Clock { return s.cfg.clk() }

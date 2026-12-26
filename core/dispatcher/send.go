@@ -52,7 +52,7 @@ func (c *Conn) send(ctx context.Context, payload []byte) error {
 	// Stamped before the write and undone if it fails: a peer that reads the
 	// frame immediately must already see LastSentAt set (stamping after the write
 	// raced with it).
-	now := time.Now().UnixNano()
+	now := c.clk.Now().UnixNano()
 	prevSent := c.lastSent.Swap(now)
 	// Reported before the write: once the frame is on the wire the peer can
 	// answer at once, and the reader would report that answer first. A frame
@@ -271,7 +271,7 @@ func (c *Conn) noteBadFrame(reason string) {
 	if limit <= 0 {
 		return
 	}
-	now := time.Now()
+	now := c.clk.Now()
 	c.badMu.Lock()
 	if c.badCount == 0 || (c.cfg.BadFrameWindow > 0 && now.Sub(c.badStart) > c.cfg.BadFrameWindow) {
 		c.badCount, c.badStart = 0, now

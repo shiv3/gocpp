@@ -21,6 +21,13 @@ All notable changes to this project are documented here. The format is based on
   convert the charging profile between SetChargingProfile and RemoteStartTransaction,
   whose generated types carry the same fields under different enum types. The
   generated types are unchanged.
+- Run at simulated or accelerated time (docs/simulated-time.md): new `core/clock`
+  package (`Clock`, `Real`, `Manual` for tests, `WithTimeout`), `WithClock` on
+  `csms` and `cp`, `dispatcher.Config.Clock`, `dispatcher.NowFromContext` /
+  `csms.NowFromContext` for handlers, and `Server.Clock()` / `Client.Clock()`. Call
+  and handler timeouts, the read-idle watchdog, ping pacing, Heartbeat, reconnect
+  back-off, rate limits, the gateway auth cache and edge Heartbeat answers follow
+  the clock. Additive: the default is the wall clock and behaviour is unchanged.
 - Trace recording as Open OCPP Trace v1.1 JSONL (docs/trace-recording.md):
   `--trace-output` on `gocpp-csms serve` and `gocpp-gateway serve`, and the
   `gocpp-trace-proxy` command, a transparent recording proxy for stations talking

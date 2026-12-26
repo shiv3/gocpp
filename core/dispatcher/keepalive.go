@@ -4,6 +4,8 @@ import (
 	"context"
 	"fmt"
 	"time"
+
+	"github.com/shiv3/gocpp/core/clock"
 )
 
 const defaultPongWait = 60 * time.Second
@@ -17,13 +19,13 @@ func (c *Conn) StartKeepalive(interval time.Duration, fn func(context.Context)) 
 		return
 	}
 	c.goBG(func() {
-		t := time.NewTicker(interval)
+		t := c.clk.NewTicker(interval)
 		defer t.Stop()
 		for {
 			select {
 			case <-c.ctx.Done():
 				return
-			case <-t.C:
+			case <-t.C():
 				fn(c.ctx)
 			}
 		}
@@ -44,13 +46,13 @@ func (c *Conn) startReadWatchdog() {
 	}
 	c.tmu.Lock()
 	defer c.tmu.Unlock()
-	c.wdTimer = time.AfterFunc(rt, func() {
+	c.wdTimer = c.clk.AfterFunc(rt, func() {
 		c.tmu.Lock()
 		defer c.tmu.Unlock()
 		if c.timersStopped || c.ctx.Err() != nil {
 			return
 		}
-		idle := time.Since(c.monoBase) - time.Duration(c.recvMono.Load())
+		idle := clock.Since(c.clk, c.clkBase) - time.Duration(c.recvMono.Load())
 		if idle >= rt {
 			c.cancel(fmt.Errorf("%w after %s", errReadIdle, rt))
 			return
@@ -71,7 +73,7 @@ func (c *Conn) startWebSocketPing() {
 	if c.pingEvery <= 0 {
 		return
 	}
-	c.pingTimer = time.AfterFunc(c.pingEvery, c.pingOnce)
+	c.pingTimer = c.clk.AfterFunc(c.pingEvery, c.pingOnce)
 }
 
 // SetPingInterval changes the WebSocket ping interval of a running connection;
@@ -92,7 +94,7 @@ func (c *Conn) SetPingInterval(d time.Duration) {
 			c.pingTimer.Stop()
 		}
 	case c.pingTimer == nil:
-		c.pingTimer = time.AfterFunc(d, c.pingOnce)
+		c.pingTimer = c.clk.AfterFunc(d, c.pingOnce)
 	case !c.pingInFlight:
 		c.pingTimer.Reset(d)
 	}
@@ -121,7 +123,7 @@ func (c *Conn) pingOnce() {
 
 	pctx, cancel := context.WithTimeout(c.ctx, pongWait)
 	pingStart := time.Now()
-	c.lastSent.Store(pingStart.UnixNano())
+	c.lastSent.Store(c.clk.Now().UnixNano())
 	err := c.ws.Ping(pctx)
 	cancel()
 	c.tmu.Lock()
