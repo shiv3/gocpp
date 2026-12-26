@@ -6,6 +6,7 @@ import (
 	"errors"
 	"net/http"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/shiv3/gocpp/core/dispatcher"
@@ -16,6 +17,9 @@ import (
 
 // Conn is a CSMS-side connection to a charge point.
 type Conn struct {
+	// replacing is set once abortReplaced has started (see there).
+	replacing atomic.Bool
+
 	inner *dispatcher.Conn
 
 	// remoteID and srv are set (and inner is nil) on a handle for a charge point
@@ -194,7 +198,26 @@ type sessionRef struct {
 
 func (c *Conn) alive() bool { return c.inner.Context().Err() == nil }
 
-func (c *Conn) displace() { c.inner.Abort(ocppj.ErrConnReplaced) }
+func (c *Conn) displace() { c.abortReplaced() }
+
+// abortReplaced ends the connection as replaced by a newer one, without blocking
+// the caller: it is called from the session reconcile loop and from the gateway
+// link's control handler, which serve every other station too. Calls already
+// pending on the connection get up to replaceDrainBound to be answered first (an
+// answer that is on the socket but not yet read must not fail as "replaced", see
+// addConn); the wait runs on this connection's own goroutine, which ends with it
+// or with the connection. A second request while one is waiting is ignored.
+func (c *Conn) abortReplaced() {
+	if !c.replacing.CompareAndSwap(false, true) {
+		return
+	}
+	go func() {
+		if c.inner.Context().Err() == nil {
+			c.inner.AwaitAnswers(replaceDrainBound)
+		}
+		c.inner.Abort(ocppj.ErrConnReplaced)
+	}()
+}
 
 // Version returns the negotiated OCPP version.
 func (c *Conn) Version() ocppj.Version {

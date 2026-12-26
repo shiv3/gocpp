@@ -613,7 +613,7 @@ func (d edgeDownstream) Control(ctx context.Context, req gateway.ControlRequest)
 	case gateway.ControlDisconnect:
 		return c.Close(ctx)
 	case gateway.ControlReplaced:
-		c.inner.Abort(ocppj.ErrConnReplaced)
+		c.abortReplaced() // does not block the link: the wait runs per connection
 		return nil
 	case gateway.ControlSetAttrs:
 		err := c.gw.mergeAttrs(req.Attrs)
