@@ -34,14 +34,21 @@ type FrameEvent struct {
 	Action string
 	Time   time.Time
 	// Err is the write error for an outbound frame that failed to be written;
-	// nil otherwise (and always nil inbound).
+	// nil otherwise (and always nil inbound). An outbound frame is reported
+	// before it is written, with Err nil; if the write then fails the same
+	// frame is reported a second time with Err set, and the connection ends.
+	// A consumer that wants only frames that reached the wire skips the first
+	// report of a frame that has a later report with Err set, or ignores events
+	// with Err set and accepts the one before the failure.
 	Err error
 }
 
 // FrameObserver receives every raw frame. It runs inline on the connection's
 // reader goroutine (inbound) or on the goroutine that sent the frame, while it
 // still holds the connection's write lock (outbound, so observers see frames in
-// wire order), and must return quickly: a slow observer delays all traffic on
+// wire order). An outbound frame is observed before it is written, so an
+// observer never sees the answer to a CALL (or the next frame of a peer that
+// reacts to it) before the frame itself. It must return quickly: a slow observer delays all traffic on
 // that connection. It must not send on the same connection synchronously. Hand work off to a
 // channel or goroutine if it may block. Panics are recovered and logged.
 type FrameObserver func(ctx context.Context, ev FrameEvent)

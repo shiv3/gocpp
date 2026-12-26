@@ -13,8 +13,9 @@ import (
 // send writes a pre-framed payload on the calling goroutine and returns the
 // write result. There is no writer goroutine: the sender takes the connection's
 // write lock (FIFO, so frames of concurrent senders go out in lock order),
-// writes, runs the frame observer while still holding the lock (observer order
-// is wire order) and releases it.
+// runs the frame observer, writes (still holding the lock, so observer order is
+// wire order, and a frame is observed before the peer can answer it) and
+// releases it.
 //
 // A sender that is still waiting for the lock leaves promptly when ctx or the
 // connection ends; one that holds it is bounded by WriteTimeout (and by the
@@ -53,11 +54,15 @@ func (c *Conn) send(ctx context.Context, payload []byte) error {
 	// raced with it).
 	now := time.Now().UnixNano()
 	prevSent := c.lastSent.Swap(now)
+	// Reported before the write: once the frame is on the wire the peer can
+	// answer at once, and the reader would report that answer first. A frame
+	// whose write then fails is reported a second time with the error.
+	c.observeOutbound(payload, nil)
 	err := c.write(payload)
 	if err != nil {
 		c.lastSent.CompareAndSwap(now, prevSent)
+		c.observeOutbound(payload, err)
 	}
-	c.observeOutbound(payload, err)
 	if err != nil {
 		c.cancel(fmt.Errorf("write: %w", err))
 	}
