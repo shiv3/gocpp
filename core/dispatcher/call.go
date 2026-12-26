@@ -220,3 +220,31 @@ func (c *Conn) encodeOutbound(msgType ocppj.MessageType, msgID, action string, p
 	}
 	return raw, nil
 }
+
+// AwaitAnswers waits until no outbound CALL of the connection is waiting for its
+// answer, the connection has ended, or limit has elapsed, and reports whether no
+// CALL is left waiting. A caller that is about to end the connection on purpose
+// (a replacement by a newer connection of the same charge point) uses it to let
+// answers that have already arrived on the socket be processed first. The wait
+// is bounded by limit whatever the peer does.
+func (c *Conn) AwaitAnswers(limit time.Duration) bool {
+	if c.pending.len() == 0 {
+		return true
+	}
+	deadline := time.NewTimer(limit)
+	defer deadline.Stop()
+	tick := time.NewTicker(time.Millisecond)
+	defer tick.Stop()
+	for {
+		select {
+		case <-c.ctx.Done():
+			return c.pending.len() == 0
+		case <-deadline.C:
+			return c.pending.len() == 0
+		case <-tick.C:
+			if c.pending.len() == 0 {
+				return true
+			}
+		}
+	}
+}
