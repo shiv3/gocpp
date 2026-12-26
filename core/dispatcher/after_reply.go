@@ -13,6 +13,7 @@ type afterReplyKey struct{}
 type afterReply struct {
 	mu     sync.Mutex
 	fns    []func(ctx context.Context)
+	done   []func(written bool)
 	closed bool // the reply has been attempted; later registrations are refused
 }
 
@@ -52,16 +53,64 @@ func AfterReply(ctx context.Context, fn func(ctx context.Context)) bool {
 	return true
 }
 
-// finish closes ar and returns the callbacks to run (nil when there are none or
-// ok is false).
-func (ar *afterReply) finish(ok bool) []func(ctx context.Context) {
+// ReplyDone schedules fn to run exactly once when the reply to the inbound CALL
+// that ctx belongs to has been dealt with, whatever the outcome: written is
+// true if the CALLRESULT was written to the socket (the write returned and the
+// frame observer has seen it), and false if the handler failed and a CALLERROR
+// was sent instead, the write failed, or no reply was sent.
+//
+// It is the hook for work that must become visible only after the peer can have
+// the answer, and must happen even when there is no answer: publishing the
+// events a handler caused, ending a unit of work that was counted when the
+// handler began. Unlike AfterReply it runs on every outcome, also when the
+// connection has already ended, and it runs on the handler's goroutine right
+// after the reply attempt, so it must be quick and must not block on a Call
+// (use AfterReply for that). Callbacks run in registration order; a panic is
+// recovered and logged.
+//
+// ReplyDone returns false, and fn never runs, when ctx is not the context of a
+// handler running on a connection of this process (handlers served through a
+// gateway link are not supported) or when the reply was already dealt with.
+func ReplyDone(ctx context.Context, fn func(written bool)) bool {
+	ar, ok := ctx.Value(afterReplyKey{}).(*afterReply)
+	if !ok || fn == nil {
+		return false
+	}
+	ar.mu.Lock()
+	defer ar.mu.Unlock()
+	if ar.closed {
+		return false
+	}
+	ar.done = append(ar.done, fn)
+	return true
+}
+
+// finish closes ar and returns the AfterReply callbacks to run (nil when there
+// are none or ok is false) and the ReplyDone callbacks.
+func (ar *afterReply) finish(ok bool) (fns []func(ctx context.Context), done []func(written bool)) {
 	ar.mu.Lock()
 	defer ar.mu.Unlock()
 	ar.closed = true
 	if !ok {
 		ar.fns = nil
 	}
-	return ar.fns
+	return ar.fns, ar.done
+}
+
+// runReplyDone runs the ReplyDone callbacks in order.
+func (c *Conn) runReplyDone(done []func(written bool), written bool) {
+	for _, fn := range done {
+		c.runReplyDoneFn(fn, written)
+	}
+}
+
+func (c *Conn) runReplyDoneFn(fn func(written bool), written bool) {
+	defer func() {
+		if r := recover(); r != nil {
+			c.cfg.Logger.ErrorContext(c.ctx, "reply-done callback panic recovered", "cp_id", c.id, "panic", r)
+		}
+	}()
+	fn(written)
 }
 
 // runAfterReply runs fns in order on a new goroutine.

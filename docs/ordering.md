@@ -55,3 +55,17 @@ Guarantees:
   and answered, before or while the callback runs.
 - `AfterReply` returns false, and the callback is dropped, outside a handler
   context and for handlers served through a gateway link.
+
+## Holding back effects until the answer is written
+
+`AfterReply` runs only when the CALLRESULT was written, so work that must happen
+on every outcome cannot use it. `csms.ReplyDone(ctx, fn)` runs `fn(written)`
+exactly once per handled CALL, after the reply attempt: `written` is true if the
+CALLRESULT was written to the socket, false if a CALLERROR was sent, the write
+failed or nothing was sent. It runs on the handler's goroutine (so it must be
+quick and must not block on a `Call`), also when the connection has ended, and a
+panic is recovered and logged. Typical use: a handler collects the events its work
+caused, and `fn` publishes them, so a reader of the events never sees one before
+the station can have the answer, and none is lost when the answer cannot be
+written. Like `AfterReply` it returns false for handlers served through a gateway
+link.

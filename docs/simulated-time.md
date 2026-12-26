@@ -72,6 +72,7 @@ route-policy engine (`routepolicy.WithClock`) already took a clock and keep thei
 - Real network round trips take real time. If the simulator advances the clock
   much faster than I/O completes, a call can time out before its response is
   read. Advance in steps and let the connection settle, or raise the call timeout.
+- The default read timeout (60 s) runs on the injected clock and closes idle links: with a simulated clock set `WithWebSocketReadTimeout(0)` or keep every station sending.
 - Advancing past the read timeout or the ping interval with no traffic closes
   idle connections, as in production: keep stations sending Heartbeats on the
   same clock, or disable the watchdog (`WithWebSocketReadTimeout(0)`) for a test.

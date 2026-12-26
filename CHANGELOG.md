@@ -27,6 +27,12 @@ All notable changes to this project are documented here. The format is based on
 
 ### Added
 
+- `csms.ReplyDone(ctx, fn)` / `dispatcher.ReplyDone`: run `fn(written)` exactly once when the
+  reply to the inbound CALL has been dealt with, on every outcome: `written` is true if the
+  CALLRESULT was written, false for a CALLERROR, a failed write or no reply. It runs on the
+  handler's goroutine, also after the connection ended, so work that must become visible only
+  after the answer is on the wire (events for other systems) is neither early nor lost.
+  `AfterReply` stays as it was (only after a written CALLRESULT, on its own goroutine).
 - OCPP 1.6: `CsChargingProfiles.ToChargingProfile`, `ChargingProfile.ToCsChargingProfiles`,
   `NewSetChargingProfileRequest` and `RemoteStartTransactionRequest.WithChargingProfile`
   convert the charging profile between SetChargingProfile and RemoteStartTransaction,
